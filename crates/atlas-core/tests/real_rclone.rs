@@ -5,11 +5,8 @@
 //! `RemotePath::new("lt", "a/b")` maps to `<tmp>/a/b` (a bare `local` remote
 //! would resolve paths against the process CWD instead).
 //!
-//! STATUS: the service implementations (W2 `RcloneManager`, W3 cache, W4
-//! transfers) are contract stubs in the worker branch where this file was
-//! written, so every test here is `#[ignore = "requires W2 merge"]` (or W3/W4).
-//! Run them after merging with:
-//!   cargo test -p atlas-core --features testing --test real_rclone -- --ignored
+//! These run in the normal test suite (services merged; verified 2026-12-10
+//! against rclone 1.60.1 on Linux).
 //! When rclone is not installed, each test prints a note and returns.
 
 mod support;
@@ -71,7 +68,6 @@ fn rp(path: &str) -> RemotePath {
 }
 
 #[tokio::test]
-#[ignore = "requires W2 merge"]
 async fn discovers_remotes_and_lists_directories() {
     let Some(env) = env().await else { return };
     std::fs::create_dir_all(env.root.join("docs/sub")).unwrap();
@@ -102,7 +98,6 @@ async fn discovers_remotes_and_lists_directories() {
 }
 
 #[tokio::test]
-#[ignore = "requires W2 merge"]
 async fn stat_mkdir_delete_purge_and_root_refusal() {
     let Some(env) = env().await else { return };
     assert!(env.manager.stat(&rp("x")).await.unwrap().is_none());
@@ -131,7 +126,6 @@ async fn stat_mkdir_delete_purge_and_root_refusal() {
 }
 
 #[tokio::test]
-#[ignore = "requires W2 merge"]
 async fn copy_job_reports_progress_and_completes() {
     use atlas_core::rclone::JobOp;
     let Some(env) = env().await else { return };
@@ -183,7 +177,6 @@ async fn copy_job_reports_progress_and_completes() {
 }
 
 #[tokio::test]
-#[ignore = "requires W2 merge and W4 FileOps"]
 async fn file_ops_through_services() {
     let Some(env) = env().await else { return };
     let ops = FileOps::new(env.manager.clone(), Arc::new(NullInvalidator));
