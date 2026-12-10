@@ -10,6 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
+    "withGlobalTauri": false,
     "windows": [
       {
         "label": "main",
@@ -19,6 +20,8 @@
         "minWidth": 880,
         "minHeight": 560,
         "resizable": true,
+        "decorations": true,
+        "transparent": false,
         "fullscreen": false,
         "center": true
       }
