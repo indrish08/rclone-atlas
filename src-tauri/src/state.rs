@@ -40,6 +40,7 @@ pub fn initial_rclone_settings(prefs: &Preferences) -> RcloneSettings {
         executable: prefs.rclone_path.clone(),
         config_path: prefs.rclone_config_path.clone(),
         config_password: None,
+        state_dir: None,
     }
 }
 
@@ -51,7 +52,7 @@ pub struct AppState {
     /// sent over IPC. Re-applied when rclone is reconfigured so changing the
     /// rclone path does not lock the user out again.
     config_password: Mutex<Option<String>>,
-    shutting_down: AtomicBool,
+    shutdown_done: tokio::sync::Mutex<bool>,
     /// Set once the one-time post-setup work has run.
     init_done: AtomicBool,
 }
@@ -108,7 +109,7 @@ impl AppState {
             rclone,
             services,
             config_password: Mutex::new(None),
-            shutting_down: AtomicBool::new(false),
+            shutdown_done: tokio::sync::Mutex::new(false),
             init_done: AtomicBool::new(false),
         })
     }
@@ -211,9 +212,14 @@ impl AppState {
     /// Stop transfers then the rclone daemon, bounded by [`SHUTDOWN_TIMEOUT`].
     /// Idempotent.
     pub async fn shutdown(&self) {
-        if self.shutting_down.swap(true, Ordering::SeqCst) {
+        // A concurrent caller (e.g. the Exit handler racing a signal-driven
+        // shutdown) waits here until the first finishes, so the process never
+        // exits while the daemon is still being stopped.
+        let mut done = self.shutdown_done.lock().await;
+        if *done {
             return;
         }
+        *done = true;
         let work = async {
             self.transfers.shutdown().await;
             self.rclone.shutdown().await;

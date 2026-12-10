@@ -8,6 +8,7 @@ pub mod discovery;
 mod manager;
 mod process;
 mod remotes;
+mod stale;
 
 #[cfg(test)]
 mod integration_tests;

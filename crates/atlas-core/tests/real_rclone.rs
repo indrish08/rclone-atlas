@@ -51,6 +51,7 @@ async fn env() -> Option<Env> {
             executable: Some(rclone.display().to_string()),
             config_path: Some(config.display().to_string()),
             config_password: None,
+            state_dir: None,
         },
         Arc::new(NullEventSink),
     );

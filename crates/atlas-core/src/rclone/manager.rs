@@ -16,6 +16,7 @@ use super::api::*;
 use super::client::RcClient;
 use super::discovery;
 use super::process::{self, Daemon, DaemonSpec};
+use super::stale;
 use crate::error::{AppError, AppResult};
 use crate::events::{AppEvent, EventSink};
 use crate::models::*;
@@ -36,6 +37,9 @@ pub struct RcloneSettings {
     /// Encrypted-config password, held in memory only, passed to the child
     /// via the `RCLONE_CONFIG_PASS` environment variable. Never persisted.
     pub config_password: Option<String>,
+    /// App data dir holding the daemon state file used to reap an orphaned
+    /// daemon after a crash / SIGKILL. `None` disables recovery.
+    pub state_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for RcloneSettings {
@@ -57,6 +61,7 @@ struct LaunchCtx {
     exe: PathBuf,
     config_path: Option<String>,
     config_password: Option<String>,
+    state_dir: Option<PathBuf>,
 }
 
 struct Running {
@@ -129,6 +134,7 @@ impl Shared {
             exe: &ctx.exe,
             config_path: ctx.config_path.as_deref(),
             config_password: ctx.config_password.as_deref(),
+            state_dir: ctx.state_dir.as_deref(),
         })
         .await?;
         let instance = self.instance.fetch_add(1, Ordering::SeqCst) + 1;
@@ -176,7 +182,15 @@ impl RcloneManager {
     pub async fn reconfigure(&self, settings: RcloneSettings) -> SetupStatus {
         let _guard = self.lifecycle.lock().await;
         self.stop_supervisor().await;
-        self.shared.state.lock().unwrap().settings = settings;
+        {
+            let mut st = self.shared.state.lock().unwrap();
+            // The state dir is wiring, not a user preference: keep it.
+            let state_dir = settings.state_dir.clone().or(st.settings.state_dir.take());
+            st.settings = RcloneSettings {
+                state_dir,
+                ..settings
+            };
+        }
         self.start_locked().await
     }
 
@@ -259,7 +273,12 @@ impl RcloneManager {
             exe,
             config_path: custom_config.map(str::to_string),
             config_password: settings.config_password.clone().filter(|s| !s.is_empty()),
+            state_dir: settings.state_dir.clone(),
         };
+        if let Some(dir) = &ctx.state_dir {
+            // Our own previous daemon is already stopped (lifecycle lock held).
+            stale::reap(dir).await;
+        }
         if let Some(p) = &ctx.config_password {
             redact::register_secret(p);
         }
@@ -341,6 +360,9 @@ async fn supervise(
         tokio::select! {
             _ = &mut stop => {
                 running.daemon.stop(&running.client).await;
+                if let Some(dir) = &ctx.state_dir {
+                    stale::clear(dir);
+                }
                 shared.clear_running();
                 return;
             }

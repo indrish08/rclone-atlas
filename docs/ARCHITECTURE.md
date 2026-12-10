@@ -60,3 +60,13 @@ structured JSON; secrets only in memory/env; all rclone text is redacted; byte
 counts follow D5. Detailed rclone behaviour: `docs/RCLONE_RC_NOTES.md`.
 Security: `docs/SECURITY.md`. Windows: `docs/WINDOWS.md`. Decisions:
 `docs/DECISIONS.md`. Original plan: `docs/PLAN.md`.
+
+## Shutdown and orphaned-daemon recovery
+
+* Unix: SIGTERM/SIGINT/SIGHUP are routed to `app.exit(0)`, so the normal bounded shutdown
+  (transfers, then rclone) runs; repeated signals are absorbed. Verified on Linux (xvfb).
+* Crash/SIGKILL: at spawn the manager records `{pid, port, start_time}` in
+  `<app data dir>/rcd-state.json`; the next start terminates that process only if pid, `/proc`
+  start time and a `rclone ... rcd --rc-addr 127.0.0.1:<port>` command line all match. Removed on
+  clean shutdown. Linux only: on macOS/Windows nothing is recorded or killed (orphan possible;
+  unverified there).

@@ -156,6 +156,8 @@ pub(crate) struct DaemonSpec<'a> {
     pub exe: &'a Path,
     pub config_path: Option<&'a str>,
     pub config_password: Option<&'a str>,
+    /// Where to record the child for crash recovery (see `stale`).
+    pub state_dir: Option<&'a Path>,
 }
 
 fn random_token() -> String {
@@ -236,6 +238,9 @@ async fn try_start(spec: &DaemonSpec<'_>) -> Result<Daemon, StartFailure> {
                 buf.push(&line);
             }
         });
+    }
+    if let (Some(dir), Some(pid)) = (spec.state_dir, child.id()) {
+        super::stale::record(dir, pid, port);
     }
     #[cfg(windows)]
     let _job = job::JobObject::assign(&child);
