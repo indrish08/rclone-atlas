@@ -100,7 +100,8 @@ export interface RcloneInfo {
   supported: boolean
 }
 
-export type SetupPhase = 'detecting' | 'rcloneMissing' | 'needsConfigPassword' | 'starting' | 'ready' | 'failed'
+export type SetupPhase =
+  'detecting' | 'rcloneMissing' | 'needsConfigPassword' | 'starting' | 'ready' | 'failed'
 
 export interface SetupStatus {
   phase: SetupPhase
@@ -115,14 +116,7 @@ export type Endpoint = { type: 'local'; path: string } | { type: 'remote'; locat
 
 export type TransferKind = 'upload' | 'download' | 'copy' | 'move' | 'open'
 export type TransferState =
-  | 'queued'
-  | 'starting'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'cancelling'
-  | 'cancelled'
-  | 'interrupted'
+  'queued' | 'starting' | 'running' | 'completed' | 'failed' | 'cancelling' | 'cancelled' | 'interrupted'
 export type ConflictPolicy = 'error' | 'skip' | 'replace' | 'keepBoth'
 
 export interface TransferRequest {
@@ -183,8 +177,7 @@ export interface DeleteReport {
 }
 
 export type OpenFileResult =
-  | { status: 'started'; jobId: string }
-  | { status: 'needsConfirmation'; reason: string }
+  { status: 'started'; jobId: string } | { status: 'needsConfirmation'; reason: string }
 
 export interface TempUsage {
   directory: string
@@ -207,9 +200,7 @@ export interface TransferHistoryEntry {
 }
 
 export type SearchScope =
-  | { type: 'all' }
-  | { type: 'remote'; remote: string }
-  | { type: 'directory'; location: RemotePath }
+  { type: 'all' } | { type: 'remote'; remote: string } | { type: 'directory'; location: RemotePath }
 
 export type EntryKindFilter = 'any' | 'files' | 'directories'
 

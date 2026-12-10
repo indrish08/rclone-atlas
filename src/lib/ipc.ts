@@ -59,7 +59,8 @@ export const api = {
 
   // --- remotes -------------------------------------------------------------
   listRemotes: () => invoke<Remote[]>('list_remotes'),
-  getRemoteCapabilities: (remote: string) => invoke<RemoteCapabilities>('get_remote_capabilities', { remote }),
+  getRemoteCapabilities: (remote: string) =>
+    invoke<RemoteCapabilities>('get_remote_capabilities', { remote }),
 
   // --- directories (cache-first) ------------------------------------------
   /** Returns cached data immediately when available; fresh data arrives via `directory:listing`. */
@@ -90,7 +91,8 @@ export const api = {
     invoke<OpenFileResult>('open_remote_file', { location, confirmDangerous }),
   getTempUsage: () => invoke<TempUsage>('get_temp_usage'),
   /** `null` = remove all temp downloads not in use. */
-  clearTempFiles: (olderThanHours: number | null) => invoke<TempUsage>('clear_temp_files', { olderThanHours }),
+  clearTempFiles: (olderThanHours: number | null) =>
+    invoke<TempUsage>('clear_temp_files', { olderThanHours }),
 
   // --- search --------------------------------------------------------------
   searchCache: (query: CacheSearchQuery) => invoke<SearchResult[]>('search_cache', { query }),
