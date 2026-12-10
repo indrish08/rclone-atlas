@@ -53,6 +53,12 @@ Legend: **contract** = signatures only (stubs return not-implemented);
   created, UI renders (`docs/screenshots/linux-xvfb.png`, empty state only), SIGTERM shuts down
   app and rcd, SIGKILLed app's rcd reaped on next launch. Browsing/transfers through the real
   GUI were **not** exercised (covered by service tests and RTL tests only).
+* 2026-12-10, README screenshots (Ubuntu 24.04, release build `npx tauri build --no-bundle`, Xvfb
+  2880x1800 with `GDK_SCALE=2`, throwaway HOME, four `alias` remotes over temp dirs, rclone 1.60.1,
+  `RCLONE_BWLIMIT=6M` inherited by rcd so transfers were observable): browsing, tabs, session
+  restore, favourites, info panel, cached search (all indexed remotes), remote->remote copy,
+  download, file and folder upload, speed graph, cache settings, light/dark theme all exercised
+  through the real GUI. Screenshots in `docs/screenshots/`. Issues found (not fixed, see below).
 
 ## Open items
 
@@ -64,3 +70,11 @@ Legend: **contract** = signatures only (stubs return not-implemented);
 * Config password kept as plain `String` in memory for the app lifetime (not zeroed).
 * macOS: no stale-daemon reaper; Windows: Job Object path, installer, paths — all **unverified**.
 * CI workflow never run; real cloud providers never exercised.
+* Explorer "Add to Favourites" (`useExplorerActions.ts` `addFavourite`) does not invalidate the
+  bookmarks query: the sidebar shows the new favourite only after restart (sidebar remote path does).
+* Item context menu "Paste into here" on a folder row pastes into the current folder, not the
+  right-clicked folder (`paste` uses `location`).
+* Empty-folder area has no app context menu; WebKit's default menu (incl. Reload) appears.
+* Translucent popovers/dialogs (`backdrop-blur`) are unreadable without a compositor (Xvfb);
+  "Reduce transparency" fixes it.
+* Settings > rclone showed empty Status/Version and clipped values in a 1440x900 window (Xvfb).
