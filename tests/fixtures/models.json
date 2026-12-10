@@ -1,0 +1,574 @@
+{
+  "bookmark": {
+    "createdAt": 5,
+    "id": 1,
+    "location": {
+      "path": "docs",
+      "remote": "gdrive"
+    },
+    "name": "Docs",
+    "position": 0
+  },
+  "cacheClearAll": {
+    "confirmed": false,
+    "type": "all"
+  },
+  "cacheClearDirectory": {
+    "location": {
+      "path": "d",
+      "remote": "gdrive"
+    },
+    "type": "directory"
+  },
+  "cacheClearRemote": {
+    "remote": "gdrive",
+    "type": "remote"
+  },
+  "cacheSearchQuery": {
+    "extensions": [
+      "pdf"
+    ],
+    "kind": "files",
+    "limit": 100,
+    "maxSize": null,
+    "minSize": 1,
+    "modifiedAfter": null,
+    "modifiedBefore": 1765378393237,
+    "scope": {
+      "location": {
+        "path": "docs",
+        "remote": "gdrive"
+      },
+      "type": "directory"
+    },
+    "text": "report"
+  },
+  "cacheStats": {
+    "databaseBytes": 4096,
+    "directories": 2,
+    "entries": 10,
+    "remotes": [
+      {
+        "directories": 2,
+        "entries": 10,
+        "lastRefreshedAt": null,
+        "remote": "gdrive"
+      }
+    ]
+  },
+  "cacheTtlAlways": {
+    "mode": "always"
+  },
+  "cacheTtlManual": {
+    "mode": "manual"
+  },
+  "conflictInfo": {
+    "destination": {
+      "location": {
+        "path": "x",
+        "remote": "gdrive"
+      },
+      "type": "remote"
+    },
+    "destinationIsDir": false,
+    "destinationModTime": 1765378393237,
+    "destinationSize": 42,
+    "source": {
+      "path": "/tmp/x",
+      "type": "local"
+    }
+  },
+  "deleteReport": {
+    "deleted": [
+      {
+        "path": "a",
+        "remote": "gdrive"
+      }
+    ],
+    "failed": [
+      {
+        "error": {
+          "kind": "rateLimited",
+          "message": "rate limited by provider: slow down",
+          "retryAfterMs": 1500,
+          "retryable": true
+        },
+        "location": {
+          "path": "b",
+          "remote": "gdrive"
+        }
+      }
+    ]
+  },
+  "directoryListing": {
+    "entries": [
+      {
+        "isDir": false,
+        "mimeType": null,
+        "modTime": 1765378393237,
+        "name": "a.txt",
+        "path": "docs/a.txt",
+        "providerId": "1AbC",
+        "size": 6
+      },
+      {
+        "isDir": true,
+        "mimeType": "inode/directory",
+        "modTime": 1765378393237,
+        "name": "sub",
+        "path": "docs/sub",
+        "providerId": "1AbC",
+        "size": null
+      }
+    ],
+    "error": {
+      "kind": "rateLimited",
+      "message": "rate limited by provider: slow down",
+      "retryAfterMs": 1500,
+      "retryable": true
+    },
+    "generation": 3,
+    "lastAttemptAt": null,
+    "lastRefreshedAt": 1765378393237,
+    "location": {
+      "path": "docs",
+      "remote": "gdrive"
+    },
+    "state": "offlineCached"
+  },
+  "directoryStatus": {
+    "error": null,
+    "generation": 4,
+    "lastRefreshedAt": null,
+    "location": {
+      "path": "docs",
+      "remote": "gdrive"
+    },
+    "state": "refreshing"
+  },
+  "endpointLocal": {
+    "path": "/tmp/x",
+    "type": "local"
+  },
+  "endpointRemote": {
+    "location": {
+      "path": "b",
+      "remote": "s3"
+    },
+    "type": "remote"
+  },
+  "errorDto": {
+    "kind": "rateLimited",
+    "message": "rate limited by provider: slow down",
+    "retryAfterMs": 1500,
+    "retryable": true
+  },
+  "errorDtoNoRetryAfter": {
+    "kind": "rateLimited",
+    "message": "rate limited by provider: slow down",
+    "retryable": true
+  },
+  "events": {
+    "directory:listing": {
+      "name": "directory:listing",
+      "payload": {
+        "entries": [
+          {
+            "isDir": false,
+            "mimeType": null,
+            "modTime": 1765378393237,
+            "name": "a.txt",
+            "path": "docs/a.txt",
+            "providerId": "1AbC",
+            "size": 6
+          },
+          {
+            "isDir": true,
+            "mimeType": "inode/directory",
+            "modTime": 1765378393237,
+            "name": "sub",
+            "path": "docs/sub",
+            "providerId": "1AbC",
+            "size": null
+          }
+        ],
+        "error": {
+          "kind": "rateLimited",
+          "message": "rate limited by provider: slow down",
+          "retryAfterMs": 1500,
+          "retryable": true
+        },
+        "generation": 3,
+        "lastAttemptAt": null,
+        "lastRefreshedAt": 1765378393237,
+        "location": {
+          "path": "docs",
+          "remote": "gdrive"
+        },
+        "state": "offlineCached"
+      }
+    },
+    "directory:status": {
+      "name": "directory:status",
+      "payload": {
+        "error": null,
+        "generation": 4,
+        "lastRefreshedAt": null,
+        "location": {
+          "path": "docs",
+          "remote": "gdrive"
+        },
+        "state": "refreshing"
+      }
+    },
+    "remotes:updated": {
+      "name": "remotes:updated",
+      "payload": [
+        {
+          "backendType": "drive",
+          "capabilities": {
+            "canHaveEmptyDirectories": false,
+            "caseInsensitive": true,
+            "hashes": [
+              "md5",
+              "sha1"
+            ],
+            "precisionNs": 1000000,
+            "purge": true,
+            "serverSideCopy": true,
+            "serverSideDirMove": false,
+            "serverSideMove": true,
+            "usesTrash": true
+          },
+          "hasCache": true,
+          "lastError": null,
+          "lastSuccessAt": 1765378393237,
+          "name": "gdrive",
+          "status": "online"
+        }
+      ]
+    },
+    "search:live": {
+      "name": "search:live",
+      "payload": {
+        "directories_scanned": 1,
+        "search_id": "s",
+        "type": "progress"
+      }
+    },
+    "setup:status": {
+      "name": "setup:status",
+      "payload": {
+        "configPath": "/home/u/.config/rclone/rclone.conf",
+        "customConfigPath": null,
+        "customExecutable": null,
+        "error": {
+          "kind": "rateLimited",
+          "message": "rate limited by provider: slow down",
+          "retryAfterMs": 1500,
+          "retryable": true
+        },
+        "phase": "failed",
+        "rclone": {
+          "executable": "/usr/bin/rclone",
+          "supported": true,
+          "version": "1.60.1"
+        }
+      }
+    },
+    "transfers:job": {
+      "name": "transfers:job",
+      "payload": {
+        "averageSpeed": null,
+        "bytes": 1024,
+        "completedAt": null,
+        "createdAt": 1765378393000,
+        "currentFile": "a.bin",
+        "destination": {
+          "location": {
+            "path": "docs",
+            "remote": "gdrive"
+          },
+          "type": "remote"
+        },
+        "elapsedMs": 2014,
+        "error": null,
+        "etaSecs": 5.0,
+        "filesDone": 0,
+        "filesTotal": 1,
+        "id": "6f1d6a3e-5c5e-4a49-8f87-0c6a5f1d2a11",
+        "isDir": false,
+        "kind": "upload",
+        "label": "a.bin",
+        "retryable": false,
+        "source": {
+          "path": "C:\\Users\\me\\a.bin",
+          "type": "local"
+        },
+        "speed": 2581926.67,
+        "startedAt": 1765378393100,
+        "state": "running",
+        "totalBytes": "18446744073709551615"
+      }
+    },
+    "transfers:stats": {
+      "name": "transfers:stats",
+      "payload": {
+        "activeJobs": 0,
+        "at": 1,
+        "downloadBps": 0.0,
+        "otherBps": 0.0,
+        "uploadBps": 0.0
+      }
+    }
+  },
+  "fileEntryDir": {
+    "isDir": true,
+    "mimeType": "inode/directory",
+    "modTime": 1765378393237,
+    "name": "sub",
+    "path": "docs/sub",
+    "providerId": "1AbC",
+    "size": null
+  },
+  "fileEntryFile": {
+    "isDir": false,
+    "mimeType": null,
+    "modTime": 1765378393237,
+    "name": "a.txt",
+    "path": "docs/a.txt",
+    "providerId": "1AbC",
+    "size": 6
+  },
+  "liveSearchFinished": {
+    "cancelled": true,
+    "error": {
+      "kind": "rateLimited",
+      "message": "rate limited by provider: slow down",
+      "retryAfterMs": 1500,
+      "retryable": true
+    },
+    "search_id": "s1",
+    "type": "finished"
+  },
+  "liveSearchProgress": {
+    "directories_scanned": 7,
+    "search_id": "s1",
+    "type": "progress"
+  },
+  "liveSearchResults": {
+    "results": [
+      {
+        "entry": {
+          "isDir": false,
+          "mimeType": null,
+          "modTime": 1765378393237,
+          "name": "report.pdf",
+          "path": "docs/report.pdf",
+          "providerId": "1AbC",
+          "size": 10
+        },
+        "indexedAt": 1765378393237,
+        "remote": "gdrive"
+      }
+    ],
+    "search_id": "s1",
+    "type": "results"
+  },
+  "openFileNeedsConfirmation": {
+    "reason": "executable",
+    "status": "needsConfirmation"
+  },
+  "openFileStarted": {
+    "job_id": "abc",
+    "status": "started"
+  },
+  "preferences": {
+    "cacheTtl": {
+      "mode": "after",
+      "seconds": 600
+    },
+    "rcloneConfigPath": null,
+    "rclonePath": null,
+    "restoreTabs": true,
+    "showHidden": true,
+    "tempDir": null,
+    "tempLimitBytes": "1152921504606846976",
+    "tempMaxAgeHours": 72,
+    "theme": "system",
+    "transferConcurrency": 2
+  },
+  "preferencesDefault": {
+    "cacheTtl": {
+      "mode": "after",
+      "seconds": 900
+    },
+    "rcloneConfigPath": null,
+    "rclonePath": null,
+    "restoreTabs": true,
+    "showHidden": true,
+    "tempDir": null,
+    "tempLimitBytes": 5368709120,
+    "tempMaxAgeHours": 72,
+    "theme": "system",
+    "transferConcurrency": 2
+  },
+  "remote": {
+    "backendType": "drive",
+    "capabilities": {
+      "canHaveEmptyDirectories": false,
+      "caseInsensitive": true,
+      "hashes": [
+        "md5",
+        "sha1"
+      ],
+      "precisionNs": 1000000,
+      "purge": true,
+      "serverSideCopy": true,
+      "serverSideDirMove": false,
+      "serverSideMove": true,
+      "usesTrash": true
+    },
+    "hasCache": true,
+    "lastError": null,
+    "lastSuccessAt": 1765378393237,
+    "name": "gdrive",
+    "status": "online"
+  },
+  "remoteCapabilities": {
+    "canHaveEmptyDirectories": false,
+    "caseInsensitive": true,
+    "hashes": [
+      "md5",
+      "sha1"
+    ],
+    "precisionNs": 1000000,
+    "purge": true,
+    "serverSideCopy": true,
+    "serverSideDirMove": false,
+    "serverSideMove": true,
+    "usesTrash": true
+  },
+  "remotePath": {
+    "path": "docs/ü ñ/файл.txt",
+    "remote": "gdrive"
+  },
+  "searchResult": {
+    "entry": {
+      "isDir": false,
+      "mimeType": null,
+      "modTime": 1765378393237,
+      "name": "report.pdf",
+      "path": "docs/report.pdf",
+      "providerId": "1AbC",
+      "size": 10
+    },
+    "indexedAt": 1765378393237,
+    "remote": "gdrive"
+  },
+  "searchScopeAll": {
+    "type": "all"
+  },
+  "searchScopeRemote": {
+    "remote": "gdrive",
+    "type": "remote"
+  },
+  "setupStatus": {
+    "configPath": "/home/u/.config/rclone/rclone.conf",
+    "customConfigPath": null,
+    "customExecutable": null,
+    "error": {
+      "kind": "rateLimited",
+      "message": "rate limited by provider: slow down",
+      "retryAfterMs": 1500,
+      "retryable": true
+    },
+    "phase": "failed",
+    "rclone": {
+      "executable": "/usr/bin/rclone",
+      "supported": true,
+      "version": "1.60.1"
+    }
+  },
+  "tempUsage": {
+    "bytes": 5,
+    "directory": "/tmp/atlas",
+    "files": 1,
+    "limitBytes": "18446744073709551615"
+  },
+  "throughputSample": {
+    "activeJobs": 2,
+    "at": 1765378393237,
+    "downloadBps": 0.0,
+    "otherBps": 2.0,
+    "uploadBps": 1.5
+  },
+  "transferHistoryEntry": {
+    "bytes": 10,
+    "completedAt": 3,
+    "createdAt": 1,
+    "destination": "/tmp/a",
+    "error": "interrupted",
+    "id": "h1",
+    "kind": "download",
+    "source": "gdrive:a",
+    "startedAt": null,
+    "state": "interrupted"
+  },
+  "transferJob": {
+    "averageSpeed": null,
+    "bytes": 1024,
+    "completedAt": null,
+    "createdAt": 1765378393000,
+    "currentFile": "a.bin",
+    "destination": {
+      "location": {
+        "path": "docs",
+        "remote": "gdrive"
+      },
+      "type": "remote"
+    },
+    "elapsedMs": 2014,
+    "error": null,
+    "etaSecs": 5.0,
+    "filesDone": 0,
+    "filesTotal": 1,
+    "id": "6f1d6a3e-5c5e-4a49-8f87-0c6a5f1d2a11",
+    "isDir": false,
+    "kind": "upload",
+    "label": "a.bin",
+    "retryable": false,
+    "source": {
+      "path": "C:\\Users\\me\\a.bin",
+      "type": "local"
+    },
+    "speed": 2581926.67,
+    "startedAt": 1765378393100,
+    "state": "running",
+    "totalBytes": "18446744073709551615"
+  },
+  "transferRequest": {
+    "conflict": "keepBoth",
+    "destination": {
+      "location": {
+        "path": "",
+        "remote": "gdrive"
+      },
+      "type": "remote"
+    },
+    "kind": "copy",
+    "sources": [
+      {
+        "path": "/tmp/x",
+        "type": "local"
+      },
+      {
+        "location": {
+          "path": "b/x",
+          "remote": "s3"
+        },
+        "type": "remote"
+      }
+    ]
+  }
+}
