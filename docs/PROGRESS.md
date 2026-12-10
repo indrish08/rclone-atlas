@@ -46,8 +46,21 @@ Legend: **contract** = signatures only (stubs return not-implemented);
   WEBKIT_DISABLE_DMABUF_RENDERER=1` (libEGL DRI3 warnings are harmless). Only the empty state was
   exercised; Windows/macOS and real providers unverified.
 
+* 2026-12-10, after final review fixes (066814a), Linux: prettier, cargo fmt, workspace
+  clippy `-D warnings`, `cargo test --workspace` (atlas-core 159 unit + integration suites incl.
+  real rclone 4 and stale-daemon 2; shell 9), eslint, `tsc -b`, vitest 164/164, `vite build` — all pass.
+* First real launch (Xvfb, temp HOME/config): rcd on 127.0.0.1 with env-only credentials, DB
+  created, UI renders (`docs/screenshots/linux-xvfb.png`, empty state only), SIGTERM shuts down
+  app and rcd, SIGKILLed app's rcd reaped on next launch. Browsing/transfers through the real
+  GUI were **not** exercised (covered by service tests and RTL tests only).
+
 ## Open items
 
 * `SetupPhase` has no `Stopped` variant (contract); shutdown leaves the last phase.
 * Narrow window for a stale `Cancelling` event after a terminal state (avoiding emit-under-lock).
 * Temp dir / temp limit preference changes apply on next launch.
+* Supervisor auto-restart of rcd does not re-list remotes (manager-driven restarts do).
+* Exists-check then copy is not atomic against a concurrent remote writer.
+* Config password kept as plain `String` in memory for the app lifetime (not zeroed).
+* macOS: no stale-daemon reaper; Windows: Job Object path, installer, paths — all **unverified**.
+* CI workflow never run; real cloud providers never exercised.
