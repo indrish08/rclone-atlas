@@ -1444,9 +1444,15 @@ fn derive_dest(
                     "{name:?} cannot be used as a local file name"
                 )));
             }
-            Endpoint::Local {
-                path: Path::new(path).join(&name).to_string_lossy().into_owned(),
-            }
+            // Reserved device names, ADS colons, trailing dots etc. are
+            // neutralised exactly as for temp opens.
+            let safe = sanitize_file_name(&name);
+            return Ok((
+                safe.clone(),
+                Endpoint::Local {
+                    path: Path::new(path).join(&safe).to_string_lossy().into_owned(),
+                },
+            ));
         }
     };
     Ok((name, dest))
@@ -1486,4 +1492,32 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| AppError::Internal(format!("background task failed: {e}")))
+}
+
+#[cfg(test)]
+mod derive_dest_tests {
+    use super::*;
+
+    fn local_dest(name: &str) -> AppResult<String> {
+        let src = Endpoint::Remote {
+            location: crate::models::RemotePath::new("r", "dir/file").unwrap(),
+        };
+        let dir = Endpoint::Local {
+            path: "/dl".to_string(),
+        };
+        derive_dest(&src, &dir, Some(name)).map(|(_, d)| match d {
+            Endpoint::Local { path } => path,
+            Endpoint::Remote { .. } => unreachable!(),
+        })
+    }
+
+    #[test]
+    fn local_download_names_are_sanitised() {
+        let p = |n: &str| Path::new("/dl").join(n).to_string_lossy().into_owned();
+        assert_eq!(local_dest("a:stream").unwrap(), p("a_stream"));
+        assert_eq!(local_dest("CON").unwrap(), p("_CON"));
+        assert_eq!(local_dest("x.").unwrap(), p("x"));
+        assert!(local_dest("../evil").is_err());
+        assert_eq!(local_dest("ok.txt").unwrap(), p("ok.txt"));
+    }
 }

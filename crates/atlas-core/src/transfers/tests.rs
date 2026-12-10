@@ -1306,39 +1306,82 @@ async fn open_failure_and_retry() {
 
 #[test]
 fn temp_usage_and_clear() {
+    const U1: &str = "00000000-0000-4000-8000-000000000001";
+    const U2: &str = "00000000-0000-4000-8000-000000000002";
+    const E: &str = "00000000-0000-4000-8000-000000000003";
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("t");
-    let temp = TempFiles::new(dir.clone(), 1000);
+    let chosen = tmp.path().join("t");
+    let dir = chosen.join("rclone-atlas-temp");
+    let temp = TempFiles::new(chosen.clone(), 1000);
     // Missing directory: empty usage, not an error.
     let u = temp.usage().unwrap();
     assert_eq!((u.bytes, u.files, u.limit_bytes), (0, 0, 1000));
     temp.clear(None).unwrap();
 
-    std::fs::create_dir_all(dir.join("u1/sub")).unwrap();
-    std::fs::create_dir_all(dir.join("u2")).unwrap();
-    std::fs::create_dir_all(dir.join("empty")).unwrap();
-    std::fs::write(dir.join("u1/a.bin"), vec![0u8; 10]).unwrap();
-    std::fs::write(dir.join("u1/sub/b.bin"), vec![0u8; 5]).unwrap();
-    std::fs::write(dir.join("u2/c.bin"), vec![0u8; 7]).unwrap();
+    std::fs::create_dir_all(dir.join(U1).join("sub")).unwrap();
+    std::fs::create_dir_all(dir.join(U2)).unwrap();
+    std::fs::create_dir_all(dir.join(E)).unwrap();
+    std::fs::write(dir.join(U1).join("a.bin"), vec![0u8; 10]).unwrap();
+    std::fs::write(dir.join(U1).join("sub/b.bin"), vec![0u8; 5]).unwrap();
+    std::fs::write(dir.join(U2).join("c.bin"), vec![0u8; 7]).unwrap();
     let u = temp.usage().unwrap();
     assert_eq!((u.bytes, u.files), (22, 3));
 
-    // Age-based: make u1/a.bin and u1/sub old; keep u2 fresh.
+    // Age-based: make U1 contents and empty dir old; keep U2 fresh.
     let old = std::time::SystemTime::now() - Duration::from_secs(3 * 3600);
-    for p in ["u1/a.bin", "u1/sub/b.bin", "u1/sub", "u1", "empty"] {
+    for p in [
+        format!("{U1}/a.bin"),
+        format!("{U1}/sub/b.bin"),
+        format!("{U1}/sub"),
+        U1.to_string(),
+        E.to_string(),
+    ] {
         let f = std::fs::File::open(dir.join(p)).unwrap();
         f.set_modified(old).unwrap();
     }
     let u = temp.clear(Some(1)).unwrap();
     assert_eq!((u.bytes, u.files), (7, 1));
-    assert!(!dir.join("u1").exists(), "old empty uuid dir removed");
-    assert!(!dir.join("empty").exists());
-    assert!(dir.join("u2/c.bin").exists(), "fresh file kept");
+    assert!(!dir.join(U1).exists(), "old empty uuid dir removed");
+    assert!(!dir.join(E).exists());
+    assert!(dir.join(U2).join("c.bin").exists(), "fresh file kept");
     assert!(dir.is_dir(), "the temp root itself is never removed");
 
     let u = temp.clear(None).unwrap();
     assert_eq!((u.bytes, u.files), (0, 0));
-    assert!(!dir.join("u2").exists());
+    assert!(!dir.join(U2).exists());
+}
+
+#[test]
+fn temp_clear_only_touches_uuid_children_of_the_dedicated_subdir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let chosen = tmp.path().join("Documents");
+    std::fs::create_dir_all(chosen.join("work")).unwrap();
+    std::fs::write(chosen.join("report.txt"), "mine").unwrap();
+    std::fs::write(chosen.join("work/x.txt"), "mine").unwrap();
+    let temp = TempFiles::new(chosen.clone(), 1000);
+    let (d, name) = temp.allocate("f.bin").unwrap();
+    std::fs::write(d.join(&name), "x").unwrap();
+    temp.release(&d);
+    let root = chosen.join("rclone-atlas-temp");
+    assert!(d.starts_with(std::fs::canonicalize(&root).unwrap()));
+    // Foreign entries inside the root.
+    std::fs::write(root.join("foreign.txt"), "keep").unwrap();
+    std::fs::create_dir_all(root.join("not-a-uuid")).unwrap();
+    std::fs::write(root.join("not-a-uuid/y.txt"), "keep").unwrap();
+
+    let u = temp.usage().unwrap();
+    assert_eq!(
+        (u.bytes, u.files),
+        (1, 1),
+        "foreign entries are not counted"
+    );
+    temp.clear(None).unwrap();
+    assert!(!d.exists(), "own per-open dir removed");
+    assert!(root.join("foreign.txt").exists());
+    assert!(root.join("not-a-uuid/y.txt").exists());
+    // The chosen directory's own content is untouched.
+    assert!(chosen.join("report.txt").exists());
+    assert!(chosen.join("work/x.txt").exists());
 }
 
 #[test]
@@ -1383,13 +1426,17 @@ fn temp_clear_never_follows_symlinks_out_of_the_temp_dir() {
     let outside = tmp.path().join("outside");
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("precious.txt"), "keep").unwrap();
-    let dir = tmp.path().join("t");
-    std::fs::create_dir_all(dir.join("u")).unwrap();
-    std::os::unix::fs::symlink(&outside, dir.join("u/link")).unwrap();
-    let temp = TempFiles::new(dir.clone(), 100);
+    let dir = tmp.path().join("t/rclone-atlas-temp");
+    let u = "00000000-0000-4000-8000-000000000009";
+    std::fs::create_dir_all(dir.join(u)).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join(u).join("link")).unwrap();
+    let temp = TempFiles::new(tmp.path().join("t"), 100);
     temp.clear(None).unwrap();
     assert!(outside.join("precious.txt").exists());
-    assert!(!dir.join("u/link").exists(), "the link itself is removed");
+    assert!(
+        !dir.join(u).join("link").exists(),
+        "the link itself is removed"
+    );
 }
 
 // ---------------------------------------------------------------------

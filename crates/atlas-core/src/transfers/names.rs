@@ -10,6 +10,24 @@ const RESERVED: &[&str] = &[
 /// Extensions of files that can run code (or silently trigger it) when
 /// opened with the OS handler. Opening these requires explicit confirmation.
 const DANGEROUS: &[&str] = &[
+    "html",
+    "htm",
+    "svg",
+    "xhtml",
+    "mht",
+    "docm",
+    "xlsm",
+    "pptm",
+    "dotm",
+    "xltm",
+    "py",
+    "pyw",
+    "rb",
+    "pl",
+    "php",
+    "msh",
+    "swf",
+    "jnlp",
     "chm",
     "vb",
     "wsc",
@@ -152,5 +170,24 @@ pub fn human_bytes(b: u64) -> String {
         format!("{b} B")
     } else {
         format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dangerous_list_covers_active_content() {
+        for ext in [
+            "html", "htm", "svg", "xhtml", "mht", "docm", "xlsm", "pptm", "dotm", "xltm", "py",
+            "pyw", "rb", "pl", "php", "msh", "swf", "jnlp",
+        ] {
+            assert_eq!(
+                dangerous_extension(&format!("a.{}", ext.to_uppercase())).as_deref(),
+                Some(ext)
+            );
+        }
+        assert_eq!(dangerous_extension("a.txt"), None);
     }
 }

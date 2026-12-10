@@ -55,8 +55,13 @@ supplied by the user.
   once and never logged. The config file is never read by the app (only its
   path is reported).
 * Secrets are never stored in SQLite, preferences, IPC payloads, events, or temp
-  files. The config password is held in memory only (`RcloneSettings` has a
-  redacting `Debug`).
+  files. The config password is held in process memory as a plain `String` for
+  the lifetime of the app, so the rclone daemon can be restarted; it is never
+  persisted or logged (`RcloneSettings` has a redacting `Debug`). It is not
+  zeroed on drop or exit (known limitation).
+* Short registered secrets (under 4 characters) are redacted only as whole
+  tokens (delimited by whitespace, quotes, `=`, `:` ...) so ordinary text is
+  not mangled.
 * Remaining check: `tracing` call sites **TODO-verify** (no `?settings`,
   `?request` of RC bodies).
 
@@ -91,8 +96,15 @@ supplied by the user.
 
 ## Files on disk
 
-* Temp downloads live in a dedicated app cache dir with a size limit and age
-  cleanup; names are sanitised/unique per job (**TODO-verify** in W4 code:
+* The effective temp root is always a dedicated `rclone-atlas-temp`
+  subdirectory of the chosen (or default) temp folder. "Clear temporary files"
+  and age cleanup only touch its direct children named by a UUID (the per-open
+  directories); other entries, and anything else in the chosen folder, are never
+  deleted. Filesystem roots and the home directory (or its ancestors) are
+  refused as the chosen folder.
+* Local download destinations run the remote-derived file name through the same
+  `sanitize_file_name` as temp opens.
+* Temp downloads have a size limit and age cleanup; names are sanitised/unique per job (**TODO-verify** in W4 code:
   no path traversal from remote names, `..`, drive-letter or ADS names on
   Windows).
 * SQLite stores metadata only (names, sizes, times, ids). A remote listing can

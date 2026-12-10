@@ -13,9 +13,14 @@ fn secrets() -> &'static Mutex<Vec<String>> {
     S.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// Register a runtime secret (min length 4) so it is scrubbed from all text.
+/// Secrets shorter than this are only redacted as whole tokens.
+const SHORT_SECRET: usize = 4;
+
+/// Register a runtime secret so it is scrubbed from all text. Secrets shorter
+/// than 4 characters are only redacted when they form a whole token (delimited
+/// by whitespace, quotes, `=`, `:` or similar), so ordinary text survives.
 pub fn register_secret(secret: &str) {
-    if secret.len() >= 4 {
+    if !secret.is_empty() {
         let mut s = secrets().lock().unwrap();
         if !s.iter().any(|x| x == secret) {
             s.push(secret.to_string());
@@ -37,11 +42,56 @@ const KEYS: &[&str] = &[
 pub fn redact(input: &str) -> String {
     let mut out = input.to_string();
     for s in secrets().lock().unwrap().iter() {
-        if out.contains(s.as_str()) {
+        if s.chars().count() < SHORT_SECRET {
+            out = replace_whole_token(&out, s);
+        } else if out.contains(s.as_str()) {
             out = out.replace(s.as_str(), "***");
         }
     }
     redact_key_values(&redact_url_userinfo(&out))
+}
+
+fn is_token_delim(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '"' | '\''
+                | '='
+                | ':'
+                | ','
+                | ';'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '<'
+                | '>'
+                | '\\'
+        )
+}
+
+/// Replace occurrences of `secret` that are delimited on both sides by the
+/// start/end of the text or a token delimiter.
+fn replace_whole_token(input: &str, secret: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut last = 0;
+    for (i, _) in input.match_indices(secret) {
+        if i < last {
+            continue;
+        }
+        let end = i + secret.len();
+        let before_ok = input[..i].chars().next_back().map_or(true, is_token_delim);
+        let after_ok = input[end..].chars().next().map_or(true, is_token_delim);
+        if before_ok && after_ok {
+            out.push_str(&input[last..i]);
+            out.push_str("***");
+            last = end;
+        }
+    }
+    out.push_str(&input[last..]);
+    out
 }
 
 /// Replace the `user:pass@` part of `scheme://user:pass@host/...` URLs.
@@ -146,6 +196,16 @@ fn redact_key_values(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_secrets_are_redacted_only_as_whole_tokens() {
+        register_secret("qz");
+        assert_eq!(redact("who=qz done"), "who=*** done");
+        assert_eq!(redact("\"qz\""), "\"***\"");
+        assert_eq!(redact("a qzx and aqz stay"), "a qzx and aqz stay");
+        register_secret("");
+        assert_eq!(redact("plain"), "plain");
+    }
 
     #[test]
     fn redacts_registered_and_keyed_secrets() {
@@ -269,9 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn short_secrets_are_not_registered_and_harmless_text_is_kept() {
-        register_secret("abc"); // < 4 chars: ignored, must not mangle text
-        assert_eq!(redact("abc def"), "abc def");
+    fn harmless_text_is_kept() {
         assert_eq!(redact("tokenizer passes"), "tokenizer passes");
         assert_eq!(redact(""), "");
         assert_eq!(

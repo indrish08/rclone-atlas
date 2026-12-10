@@ -12,12 +12,21 @@ use super::names::sanitize_file_name;
 /// Maximum directory depth walked, as a guard against pathological trees.
 const MAX_DEPTH: usize = 64;
 
+/// Dedicated subdirectory (inside the chosen directory) owned by the app.
+pub const TEMP_SUBDIR: &str = "rclone-atlas-temp";
+
 /// Application-managed temp area for opened remote files. Not a cache.
 ///
-/// Every destructive operation is confined to the configured directory: the
-/// directory is canonicalised and refused if it is a filesystem/drive root
-/// or the user's home directory (or one of its ancestors).
+/// The chosen directory is canonicalised and refused if it is a
+/// filesystem/drive root or the user's home directory (or one of its
+/// ancestors). The effective temp root is always the dedicated subdirectory
+/// `<chosen>/rclone-atlas-temp`, and usage/clear/age-cleanup only ever touch
+/// its direct children whose names are UUIDs (the per-open directories), so
+/// unrelated files in a user-chosen folder are never deleted.
 pub struct TempFiles {
+    /// The directory chosen by the user (or the default).
+    chosen: PathBuf,
+    /// The effective root: `chosen/rclone-atlas-temp`.
     dir: PathBuf,
     limit_bytes: u64,
     /// Per-download directories whose transfer has not finished yet;
@@ -28,7 +37,8 @@ pub struct TempFiles {
 impl TempFiles {
     pub fn new(dir: PathBuf, limit_bytes: u64) -> Arc<Self> {
         Arc::new(Self {
-            dir,
+            dir: dir.join(TEMP_SUBDIR),
+            chosen: dir,
             limit_bytes,
             active: Mutex::new(HashSet::new()),
         })
@@ -105,20 +115,20 @@ impl TempFiles {
     /// The canonical temp root after the safety checks. `Ok(None)` when it
     /// does not exist and `create` is false.
     fn root(&self, create: bool) -> AppResult<Option<PathBuf>> {
-        if !self.dir.is_absolute() || self.dir.parent().is_none() {
+        let chosen = &self.chosen;
+        if !chosen.is_absolute() || chosen.parent().is_none() {
             return Err(AppError::TempFile(format!(
-                "refusing to use {:?} as the temp directory",
-                self.dir
+                "refusing to use {chosen:?} as the temp directory"
             )));
         }
-        if !self.dir.exists() {
+        if !chosen.exists() {
             if !create {
                 return Ok(None);
             }
-            fs::create_dir_all(&self.dir)
+            fs::create_dir_all(chosen)
                 .map_err(|e| AppError::TempFile(format!("cannot create temp directory: {e}")))?;
         }
-        let canon = fs::canonicalize(&self.dir)
+        let canon = fs::canonicalize(chosen)
             .map_err(|e| AppError::TempFile(format!("cannot resolve temp directory: {e}")))?;
         if !canon.is_dir() {
             return Err(AppError::TempFile(
@@ -139,8 +149,26 @@ impl TempFiles {
                 ));
             }
         }
-        Ok(Some(canon))
+        let sub = canon.join(TEMP_SUBDIR);
+        match fs::symlink_metadata(&sub) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(AppError::TempFile(format!(
+                    "{TEMP_SUBDIR} exists in the temp directory but is not a directory"
+                )))
+            }
+            Err(_) if !create => return Ok(None),
+            Err(_) => fs::create_dir(&sub)
+                .map_err(|e| AppError::TempFile(format!("cannot create temp directory: {e}")))?,
+        }
+        Ok(Some(sub))
     }
+}
+
+/// Per-open directories are named by a UUID; nothing else is ours.
+fn is_uuid_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|n| uuid::Uuid::parse_str(n).is_ok())
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -155,6 +183,9 @@ fn walk_usage(dir: &Path, depth: usize, bytes: &mut u64, files: &mut u64) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for entry in rd.flatten() {
         let Ok(ft) = entry.file_type() else { continue };
+        if depth == 0 && !(ft.is_dir() && is_uuid_name(&entry.file_name())) {
+            continue;
+        }
         if ft.is_dir() {
             walk_usage(&entry.path(), depth + 1, bytes, files);
         } else if ft.is_file() {
@@ -184,6 +215,11 @@ fn clear_dir(
             empty = false;
             continue;
         };
+        if depth == 0 && !(ft.is_dir() && is_uuid_name(&entry.file_name())) {
+            // Not one of ours: never touched.
+            empty = false;
+            continue;
+        }
         if ft.is_dir() {
             if protected.contains(&path) {
                 empty = false;
