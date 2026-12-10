@@ -49,3 +49,17 @@ W1 `src-tauri`, `prefs.rs` | W2 `rclone/**` | W3 `cache/**`, migrations, `db.rs`
 W5 explorer/navigation | W6 shell/design/settings/setup | W7 remotes/bookmarks/search/transfers/info/cache UI |
 W8 tests, docs, `redact.rs`, `.claude`, `.github` | controller: root configs, contracts, `lib.rs`.
 Agent definitions: `.claude/agents/`. Skills: `.claude/skills/`.
+
+## Execution policy (supersedes earlier parallelism instructions)
+
+* Opus: architect, planner, lightweight orchestrator; never duplicates worker effort.
+* Sonnet workers (`model: sonnet`) do inspection, implementation, debugging, integration, tests
+  and docs. One active worker by default; at most two concurrently, only for genuinely
+  independent tasks. No nested subagents. Never silently substitute Opus for a Sonnet worker:
+  if Sonnet delegation is unavailable, report it and stop.
+* Token efficiency over speed: give workers only the context they need, require concise
+  summaries, skip redundant exploration and repeat reviews. Never trade away correctness,
+  security, reliability, tests or quality.
+* Targeted tests during work; full verification at milestones. After each milestone update
+  `docs/PROGRESS.md`, record decisions in `docs/DECISIONS.md`, commit, and record actual results.
+* Repo docs are the durable memory; compact context only when necessary.

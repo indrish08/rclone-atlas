@@ -1,8 +1,7 @@
 # Progress
 
 Nothing is marked "verified" unless a command was run and passed. State below
-is as of the W8 branch (`w8-tests-docs`) before merging the other workers; the
-controller updates this table after the merge.
+is as of integration commit after `ba014b9` (2026-12-10).
 
 Legend: **contract** = signatures only (stubs return not-implemented);
 **done** = implemented and tested on Linux; **unverified** = not run anywhere.
@@ -10,13 +9,13 @@ Legend: **contract** = signatures only (stubs return not-implemented);
 | Area | Owner | Status |
 |---|---|---|
 | Workspace, contracts (models/events/errors/api/migration) | controller | contract in place |
-| Tauri shell, prefs, IPC commands, lifecycle | W1 | pending merge |
-| rclone discovery / daemon / RC client / RemoteService | W2 | pending merge |
-| SQLite cache, DirectoryService, search, bookmarks | W3 | pending merge |
-| Transfers, FileOps, temp files | W4 | pending merge |
-| Explorer, navigation, tabs | W5 | pending merge |
-| Design system, shell, settings, setup | W6 | pending merge |
-| Search/transfers/cache/info/bookmarks/remotes UI | W7 | pending merge |
+| Tauri shell, prefs, IPC commands, lifecycle | W1 | in progress: uncommitted in worktree, not reviewed |
+| rclone discovery / daemon / RC client / RemoteService | W2 | implemented; review: 1 critical (Windows `as_raw_handle` compile), 2 important; fixes pending |
+| SQLite cache, DirectoryService, search, bookmarks | W3 | implemented; review fix round in progress (overlapping-mutation refresh loss, generation monotonicity) |
+| Transfers, FileOps, temp files | W4 | implemented; review fix round pending (persist vs clear_finished race, Error-policy bypass on concurrent enqueue) |
+| Explorer, navigation, tabs | W5 | merged, reviewed |
+| Design system, shell, settings, setup | W6 | merged, reviewed |
+| Search/transfers/cache/info/bookmarks/remotes UI | W7 | merged, reviewed |
 | Mock RC server (`tests/support/mock_rc.rs`) | W8 | done, 10 self-tests pass |
 | Real `rclone rcd` behaviour tests | W8 | done, 11 tests pass (rclone 1.60.1, Linux) |
 | RcClient integration tests vs mock | W8 | written, **not compiled** (`tests/pending/rc_client.rs.txt`) until W2 merges |
@@ -29,7 +28,6 @@ Legend: **contract** = signatures only (stubs return not-implemented);
 
 ## Known issues
 
-* `models.rs`: enum struct-variant fields (`OpenFileResult::Started.job_id`,
-  `LiveSearchEvent.*` fields) serialise snake_case; `ipc.ts` expects camelCase.
-  Needs `#[serde(rename_all_fields = "camelCase")]` (controller-owned file).
-  Tracked by `it.fails` cases in `tests/contract/models.test.ts`.
+* Fixed (483c63f): tagged-enum struct-variant fields now serialise camelCase;
+  the contract test runs with no known drift (ba014b9).
+* Frontend verified on Linux after the W8 merge: tsc, eslint, vitest (163 tests), vite build.

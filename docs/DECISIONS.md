@@ -21,7 +21,8 @@ while building tests/docs/security (W8).
 - **D8 — Stale RC job protection via `RcJobHandle.instance`.** Verified: every
   RC call consumes a job id and a restarted daemon restarts numbering at 1, so a
   bare id is ambiguous.
-- **D9 — Parallel workers in separate worktrees** with strict file ownership.
+- **D9 — Workers in separate worktrees** with strict file ownership. Execution policy
+  (2026-12-10, CLAUDE.md): one Sonnet worker at a time by default, at most two.
 - **D10 — Mock RC server is hand-rolled** (tokio `TcpListener`, `Connection:
   close`, no new dev-dependency). Shapes copied from real rclone 1.60.1 output,
   not only from the docs.
