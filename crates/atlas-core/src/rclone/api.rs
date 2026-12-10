@@ -12,8 +12,8 @@
 //! * `mkdir`             → `operations/mkdir`
 //! * `delete_file`       → `operations/deletefile`
 //! * `purge`             → `operations/purge` (refuses the remote root)
-//! * `start_job`         → `operations/copyfile|movefile`, `sync/copy|move`
-//!                         with `_async=true` and `_group=<group>`
+//! * `start_job`         → `operations/copyfile|movefile`, `sync/copy|move`,
+//!   with `_async=true` and `_group=<group>`
 //! * `job_status`        → `job/status`
 //! * `stop_job`          → `job/stop`
 //! * `group_stats`       → `core/stats` with `group`
