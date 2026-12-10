@@ -299,33 +299,12 @@ const cases: [string, z.ZodType][] = [
   ['cacheTtlManual', cacheTtl],
 ]
 
-// KNOWN CONTRACT BUG (models.rs, controller-owned): serde's
-// `rename_all = "camelCase"` on an enum renames only the variants, so struct
-// variant fields serialise as snake_case (`job_id`, `search_id`,
-// `directories_scanned`). Fix: add `#[serde(rename_all_fields = "camelCase")]`
-// to `OpenFileResult` and `LiveSearchEvent`. These cases are `it.fails` so the
-// suite is green now and turns red (prompting removal of this list) once the
-// Rust side is fixed.
-const KNOWN_DRIFT = new Set([
-  'openFileStarted',
-  'liveSearchResults',
-  'liveSearchProgress',
-  'liveSearchFinished',
-])
-
 describe('Rust model JSON matches the TypeScript contract', () => {
-  it.each(cases.filter(([k]) => !KNOWN_DRIFT.has(k)))('%s', (key, schema) => {
+  it.each(cases)('%s', (key, schema) => {
     expect(fx[key], `fixture ${key} missing`).toBeDefined()
     const parsed = schema.safeParse(fx[key])
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues, null, 2)).toBe(true)
   })
-
-  it.fails.each(cases.filter(([k]) => KNOWN_DRIFT.has(k)))(
-    'KNOWN DRIFT (enum field casing): %s',
-    (key, schema) => {
-      expect(schema.safeParse(fx[key]).success).toBe(true)
-    },
-  )
 
   it('covers every fixture exactly once', () => {
     const covered = new Set([...cases.map(([k]) => k), 'events'])
@@ -351,9 +330,9 @@ describe('Rust model JSON matches the TypeScript contract', () => {
     }
     expect(Object.keys(events).sort()).toEqual(Object.keys(schemas).sort())
     for (const [name, schema] of Object.entries(schemas)) {
-      expect(events[name].name).toBe(name)
-      if (name === 'search:live') continue // covered by the KNOWN DRIFT cases above
-      const r = schema.safeParse(events[name].payload)
+      const ev = events[name]
+      expect(ev?.name).toBe(name)
+      const r = schema.safeParse(ev?.payload)
       expect(r.success, `${name}: ${r.success ? '' : JSON.stringify(r.error.issues)}`).toBe(true)
     }
   })

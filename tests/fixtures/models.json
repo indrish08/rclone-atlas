@@ -251,8 +251,8 @@
     "search:live": {
       "name": "search:live",
       "payload": {
-        "directories_scanned": 1,
-        "search_id": "s",
+        "directoriesScanned": 1,
+        "searchId": "s",
         "type": "progress"
       }
     },
@@ -348,12 +348,12 @@
       "retryAfterMs": 1500,
       "retryable": true
     },
-    "search_id": "s1",
+    "searchId": "s1",
     "type": "finished"
   },
   "liveSearchProgress": {
-    "directories_scanned": 7,
-    "search_id": "s1",
+    "directoriesScanned": 7,
+    "searchId": "s1",
     "type": "progress"
   },
   "liveSearchResults": {
@@ -372,7 +372,7 @@
         "remote": "gdrive"
       }
     ],
-    "search_id": "s1",
+    "searchId": "s1",
     "type": "results"
   },
   "openFileNeedsConfirmation": {
@@ -380,7 +380,7 @@
     "status": "needsConfirmation"
   },
   "openFileStarted": {
-    "job_id": "abc",
+    "jobId": "abc",
     "status": "started"
   },
   "preferences": {

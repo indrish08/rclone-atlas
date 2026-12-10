@@ -9,3 +9,4 @@ package-lock.json
 crates
 src-tauri/target
 src-tauri/gen
+tests/fixtures
