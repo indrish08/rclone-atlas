@@ -5,7 +5,7 @@
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use atlas_core::cache::{BookmarkStore, DirectoryService, SearchService};
@@ -69,10 +69,11 @@ impl AppState {
         api: Arc<dyn RcloneApi>,
         pool: SqlitePool,
         prefs: Arc<PrefsService>,
-        events: Arc<dyn EventSink>,
+        sync: Arc<SetupSync>,
         opener: Arc<dyn FileOpener>,
         default_temp_dir: PathBuf,
     ) -> Arc<Self> {
+        let events: Arc<dyn EventSink> = sync.clone();
         let p = prefs.get();
         let temp_dir = p.temp_dir.map(PathBuf::from).unwrap_or(default_temp_dir);
         let temp = TempFiles::new(temp_dir, p.temp_limit_bytes);
@@ -88,8 +89,11 @@ impl AppState {
             prefs: prefs.clone(),
             temp: temp.clone(),
         });
+        let remotes = RemoteService::new(pool.clone(), api.clone(), events.clone());
+        sync.bind(remotes.clone());
+        sync.apply(&rclone.status());
         let services = Services {
-            remotes: RemoteService::new(pool.clone(), api.clone(), events.clone()),
+            remotes,
             search: SearchService::new(pool.clone(), api.clone(), events),
             bookmarks: BookmarkStore::new(pool),
             file_ops: FileOps::new(api, invalidator),
@@ -117,6 +121,7 @@ impl AppState {
     pub async fn startup(&self) {
         let prefs = self.prefs.get();
         let status = self.rclone.start().await;
+        self.remotes_sync(&status);
         if status.phase == SetupPhase::Ready {
             if let Err(e) = self.remotes.list().await {
                 tracing::warn!(error = %redact(&e.to_string()), "initial remote list failed");
@@ -137,7 +142,16 @@ impl AppState {
     /// Re-run discovery and restart the daemon with the current preferences.
     pub async fn restart_rclone(&self) -> SetupStatus {
         let prefs = self.prefs.get();
-        self.rclone.reconfigure(self.settings(&prefs)).await
+        let status = self.rclone.reconfigure(self.settings(&prefs)).await;
+        self.remotes_sync(&status);
+        status
+    }
+
+    fn remotes_sync(&self, status: &SetupStatus) {
+        self.remotes.set_config_identity(status.config_path.clone());
+        if status.phase == SetupPhase::Ready {
+            self.remotes.clear_capabilities();
+        }
     }
 
     /// Supply the encrypted-config password (kept in memory only) and restart.
@@ -217,5 +231,50 @@ impl FileOpener for TauriOpener {
             .opener()
             .open_path(path.to_string_lossy().into_owned(), None::<&str>)
             .map_err(|e| AppError::TempFile(redact(&e.to_string())))
+    }
+}
+
+/// Event sink wrapper that keeps [`RemoteService`] in step with rclone
+/// restarts the manager performs on its own (supervisor): on every
+/// `setup:status` it records the config identity and, once Ready, clears
+/// memoised capabilities. Created before the manager, bound after wiring.
+pub struct SetupSync {
+    inner: Arc<dyn EventSink>,
+    remotes: OnceLock<Arc<RemoteService>>,
+    last_ready: AtomicBool,
+}
+
+impl SetupSync {
+    pub fn new(inner: Arc<dyn EventSink>) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            remotes: OnceLock::new(),
+            last_ready: AtomicBool::new(false),
+        })
+    }
+
+    fn bind(&self, remotes: Arc<RemoteService>) {
+        let _ = self.remotes.set(remotes);
+    }
+
+    fn apply(&self, status: &SetupStatus) {
+        let Some(r) = self.remotes.get() else { return };
+        r.set_config_identity(status.config_path.clone());
+        let ready = status.phase == SetupPhase::Ready;
+        // Clear on entering Ready (a restart passes through other phases).
+        if ready && !self.last_ready.swap(true, Ordering::SeqCst) {
+            r.clear_capabilities();
+        } else if !ready {
+            self.last_ready.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+impl EventSink for SetupSync {
+    fn emit(&self, event: AppEvent) {
+        if let AppEvent::SetupStatus(s) = &event {
+            self.apply(s);
+        }
+        self.inner.emit(event);
     }
 }

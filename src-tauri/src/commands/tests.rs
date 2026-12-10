@@ -27,14 +27,15 @@ async fn state() -> Arc<AppState> {
     let pool = open_in_memory().await.unwrap();
     let prefs = PrefsService::load(pool.clone()).await.unwrap();
     let events = Arc::new(RecordingEventSink::default());
-    let rclone = RcloneManager::new(RcloneSettings::default(), events.clone());
+    let sync = crate::state::SetupSync::new(events.clone());
+    let rclone = RcloneManager::new(RcloneSettings::default(), sync.clone());
     let api: Arc<dyn RcloneApi> = Arc::new(FakeRclone::new());
     AppState::wire(
         rclone,
         api,
         pool,
         prefs,
-        events,
+        sync,
         Arc::new(NoopOpener),
         PathBuf::from("atlas-test-open"),
     )

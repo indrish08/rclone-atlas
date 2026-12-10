@@ -13,7 +13,7 @@ use atlas_core::rclone::{RcloneApi, RcloneManager};
 use tauri::{Manager, RunEvent};
 use tracing_subscriber::EnvFilter;
 
-use state::{initial_rclone_settings, AppState, TauriEventSink, TauriOpener};
+use state::{initial_rclone_settings, AppState, SetupSync, TauriEventSink, TauriOpener};
 
 fn init_logging() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
@@ -33,6 +33,8 @@ fn build_state(app: &tauri::AppHandle) -> Result<Arc<AppState>, Box<dyn std::err
         let prefs = PrefsService::load(pool.clone()).await?;
         Ok::<_, atlas_core::AppError>((pool, prefs))
     })?;
+    let sync = SetupSync::new(events);
+    let events: Arc<dyn EventSink> = sync.clone();
     let rclone = RcloneManager::new(initial_rclone_settings(&prefs.get()), events.clone());
     let api: Arc<dyn RcloneApi> = rclone.clone();
     Ok(AppState::wire(
@@ -40,7 +42,7 @@ fn build_state(app: &tauri::AppHandle) -> Result<Arc<AppState>, Box<dyn std::err
         api,
         pool,
         prefs,
-        events,
+        sync,
         opener,
         cache_dir.join("open"),
     ))
