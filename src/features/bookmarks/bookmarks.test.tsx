@@ -100,28 +100,47 @@ describe('BookmarksSection', () => {
     await waitFor(() => expect(h.reorderBookmarks).toHaveBeenCalledWith([2, 1, 3]))
   })
 
-  it('reorders by pointer drag', async () => {
-    setup()
+  async function drag(fromId: number, clientY: number) {
     await screen.findByRole('button', { name: /Docs/ })
-    const rowTops: Record<number, number> = { 1: 0, 2: 30, 3: 60 }
+    const tops: Record<number, number> = { 1: 0, 2: 30, 3: 60 }
     for (const id of [1, 2, 3]) {
       vi.spyOn(screen.getByTestId(`bookmark-${id}`), 'getBoundingClientRect').mockReturnValue({
-        top: rowTops[id]!,
+        top: tops[id]!,
         height: 30,
-        bottom: rowTops[id]! + 30,
+        bottom: tops[id]! + 30,
         left: 0,
         right: 100,
         width: 100,
         x: 0,
-        y: rowTops[id]!,
+        y: tops[id]!,
         toJSON: () => ({}),
       })
     }
-    const handle = screen.getByTestId('bookmark-1').querySelector('[title="Drag to reorder"]')!
+    const handle = screen.getByTestId(`bookmark-${fromId}`).querySelector('[title="Drag to reorder"]')!
     fireEvent.pointerDown(handle, { button: 0, pointerId: 1 })
-    fireEvent.pointerMove(handle, { clientY: 50, pointerId: 1 }) // over row 3's upper half
+    fireEvent.pointerMove(handle, { clientY, pointerId: 1 })
     fireEvent.pointerUp(handle, { pointerId: 1 })
+  }
+
+  it('dragging down to just above row 3 places the item before it', async () => {
+    setup()
+    await drag(1, 50) // upper half of row 3 (midpoint 75): insert before row 3
+    await waitFor(() => expect(h.reorderBookmarks).toHaveBeenCalledWith([2, 1, 3]))
+  })
+
+  it('dragging below the last row appends', async () => {
+    setup()
+    await drag(1, 100)
     await waitFor(() => expect(h.reorderBookmarks).toHaveBeenCalledWith([2, 3, 1]))
+  })
+
+  it('dragging up inserts before the target and a no-op drop does nothing', async () => {
+    setup()
+    await drag(3, 5)
+    await waitFor(() => expect(h.reorderBookmarks).toHaveBeenCalledWith([3, 1, 2]))
+    h.reorderBookmarks.mockClear()
+    await drag(2, 50) // slot 2 = directly after itself: no change
+    expect(h.reorderBookmarks).not.toHaveBeenCalled()
   })
 
   it('renames inline and removes', async () => {

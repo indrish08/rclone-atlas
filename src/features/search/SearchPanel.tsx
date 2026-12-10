@@ -67,23 +67,29 @@ export function SearchPanel() {
     placeholderData: (prev) => prev,
   })
 
-  // Closing the panel must not leave a quota-consuming search running unseen.
-  const { running, cancel } = live
+  // A live run belongs to the exact scope + text it was started for. When the
+  // panel closes or that query changes, cancel it (it burns provider quota)
+  // and drop its results so they are never shown against another query.
+  const signature = JSON.stringify([scope, text])
+  const stale = live.signature !== null && live.signature !== signature
+  const { running, cancel, reset } = live
   useEffect(() => {
-    if (!open && running) void cancel()
-  }, [open, running, cancel])
+    if (open && !stale) return
+    if (running) void cancel()
+    reset()
+  }, [open, stale, running, cancel, reset])
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = (canSearch ? (cached.data ?? []) : []).map((result) => ({ result, live: false }))
     const seen = new Set(out.map((r) => rowKey(r.result)))
-    for (const result of live.results) {
+    for (const result of stale ? [] : live.results) {
       if (!seen.has(rowKey(result))) {
         seen.add(rowKey(result))
         out.push({ result, live: true })
       }
     }
     return out
-  }, [cached.data, canSearch, live.results])
+  }, [cached.data, canSearch, live.results, stale])
 
   const scrollRef = useRef<HTMLDivElement>(null)
   // eslint-disable-next-line react-hooks/incompatible-library -- virtualizer functions are not passed to memoized children

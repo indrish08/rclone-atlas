@@ -55,22 +55,21 @@ export function BookmarksSection() {
     if (name && name !== b.name) rename.mutate({ id: b.id, name })
   }
 
-  const overIndexAt = (clientY: number): number => {
-    let index = ids.length - 1
+  // Insertion slot 0..n: the new position is "before row slot"; n = after the last row.
+  const slotAt = (clientY: number): number => {
     for (let i = 0; i < ids.length; i++) {
       const rect = rows.current.get(ids[i]!)?.getBoundingClientRect()
-      if (rect && clientY < rect.top + rect.height / 2) {
-        index = i
-        break
-      }
+      if (rect && clientY < rect.top + rect.height / 2) return i
     }
-    return index
+    return ids.length
   }
   const finishDrag = () => {
     if (!drag) return
     const from = ids.indexOf(drag.id)
     setDrag(null)
-    if (from >= 0 && from !== drag.overIndex) reorder.mutate(moveItem(ids, from, drag.overIndex))
+    // Removing the dragged row shifts later rows up by one.
+    const to = drag.overIndex > from ? drag.overIndex - 1 : drag.overIndex
+    if (from >= 0 && to !== from) reorder.mutate(moveItem(ids, from, to))
   }
 
   const mutationError = [rename, remove, reorder].map((m) => m.error).find(Boolean)
@@ -95,7 +94,10 @@ export function BookmarksSection() {
         {bookmarks.map((b, index) => {
           const unavailable = isUnavailable(b)
           const renaming = renamingId === b.id
-          const dropMarker = drag && drag.id !== b.id && drag.overIndex === index
+          const dragFrom = drag ? ids.indexOf(drag.id) : -1
+          const meaningful = drag !== null && drag.overIndex !== dragFrom && drag.overIndex !== dragFrom + 1
+          const markTop = meaningful && drag.overIndex === index
+          const markBottom = meaningful && drag.overIndex === ids.length && index === ids.length - 1
           return (
             <li
               key={b.id}
@@ -104,7 +106,11 @@ export function BookmarksSection() {
                 else rows.current.delete(b.id)
               }}
               data-testid={`bookmark-${b.id}`}
-              className={cn(drag?.id === b.id && 'opacity-50', dropMarker && 'border-t-2 border-primary')}
+              className={cn(
+                drag?.id === b.id && 'opacity-50',
+                markTop && 'border-t-2 border-primary',
+                markBottom && 'border-b-2 border-primary',
+              )}
             >
               <ContextMenu>
                 <ContextMenuTrigger asChild>
@@ -134,7 +140,7 @@ export function BookmarksSection() {
                         setDrag({ id: b.id, overIndex: index })
                       }}
                       onPointerMove={(e) => {
-                        if (drag?.id === b.id) setDrag({ id: b.id, overIndex: overIndexAt(e.clientY) })
+                        if (drag?.id === b.id) setDrag({ id: b.id, overIndex: slotAt(e.clientY) })
                       }}
                       onPointerUp={finishDrag}
                       onPointerCancel={() => setDrag(null)}

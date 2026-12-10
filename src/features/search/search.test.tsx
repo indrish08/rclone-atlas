@@ -130,6 +130,47 @@ describe('search', () => {
     expect(await screen.findByText(/Remote search cancelled/)).toBeInTheDocument()
   })
 
+  it('drops live results when the text changes and when the panel closes', async () => {
+    useUiStore.setState({ searchOpen: true })
+    useSearchStore.setState({ text: 'invoice' })
+    h.startLive.mockResolvedValue('s1')
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Search remote…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Search remote' }))
+    await waitFor(() => expect(h.startLive).toHaveBeenCalled())
+    await waitFor(() => expect(h.handlers.has('search:live')).toBe(true))
+    await emit({ type: 'results', searchId: 's1', results: [result('invoice-2024.pdf')] })
+    expect(await screen.findByText('invoice-2024.pdf')).toBeInTheDocument()
+
+    // text changes: the stale run is cancelled and its results disappear
+    act(() => useSearchStore.setState({ text: 'other' }))
+    await waitFor(() => expect(screen.queryByText('invoice-2024.pdf')).not.toBeInTheDocument())
+    await waitFor(() => expect(h.cancelLive).toHaveBeenCalledWith('s1'))
+
+    // back to the old text: still gone (not resurrected)
+    act(() => useSearchStore.setState({ text: 'invoice' }))
+    await emit({ type: 'results', searchId: 's1', results: [result('late.pdf')] })
+    expect(screen.queryByText('late.pdf')).not.toBeInTheDocument()
+    expect(screen.queryByText('invoice-2024.pdf')).not.toBeInTheDocument()
+  })
+
+  it('does not bring live results back after close and reopen', async () => {
+    useUiStore.setState({ searchOpen: true })
+    useSearchStore.setState({ text: 'invoice' })
+    h.startLive.mockResolvedValue('s2')
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Search remote…' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Search remote' }))
+    await waitFor(() => expect(h.startLive).toHaveBeenCalled())
+    await waitFor(() => expect(h.handlers.has('search:live')).toBe(true))
+    await emit({ type: 'results', searchId: 's2', results: [result('keep.pdf')] })
+    expect(await screen.findByText('keep.pdf')).toBeInTheDocument()
+    act(() => useUiStore.setState({ searchOpen: false }))
+    await waitFor(() => expect(h.cancelLive).toHaveBeenCalledWith('s2'))
+    act(() => useUiStore.setState({ searchOpen: true }))
+    await waitFor(() => expect(screen.queryByText('keep.pdf')).not.toBeInTheDocument())
+  })
+
   it('shows the containing folder and selects the result', async () => {
     useUiStore.setState({ searchOpen: true })
     useSearchStore.setState({ text: 'rep' })

@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { subscribeEvent } from '@/hooks/eventSubscription'
 import { api, toErrorDto } from '@/lib/ipc'
 import type { LiveSearchEvent, SearchResult, SearchScope } from '@/types/ipc'
 
+/** Upper bound on retained live results for the active run. */
+export const MAX_LIVE_RESULTS = 5000
+
 interface Run {
+  id: string
+  /** Query the run was started for (scope + text); results are only valid for it. */
+  signature: string
   results: SearchResult[]
   scanned: number
   finished: boolean
@@ -12,47 +18,63 @@ interface Run {
   error: string | null
 }
 
-const EMPTY: Run = { results: [], scanned: 0, finished: false, cancelled: false, error: null }
-
-function reduceRun(run: Run | undefined, ev: LiveSearchEvent): Run {
-  const r = run ?? EMPTY
+function applyEvent(run: Run, ev: LiveSearchEvent): Run {
   switch (ev.type) {
     case 'results':
-      return { ...r, results: [...r.results, ...ev.results] }
+      return { ...run, results: [...run.results, ...ev.results].slice(0, MAX_LIVE_RESULTS) }
     case 'progress':
-      return { ...r, scanned: ev.directoriesScanned }
+      return { ...run, scanned: ev.directoriesScanned }
     case 'finished':
-      return { ...r, finished: true, cancelled: ev.cancelled, error: ev.error ? ev.error.message : null }
+      return { ...run, finished: true, cancelled: ev.cancelled, error: ev.error ? ev.error.message : null }
   }
 }
 
 /**
- * Explicit, user-started remote search. Events are accumulated per search id
- * (they can arrive before `startLiveSearch` resolves with the id).
+ * Explicit, user-started remote search. Only the active run is kept. Events
+ * that arrive before `startLiveSearch` resolves with its id are buffered and
+ * replayed once the id is known.
  */
 export function useLiveSearch() {
-  const [runs, setRuns] = useState<Record<string, Run>>({})
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [run, setRun] = useState<Run | null>(null)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
+  const activeId = useRef<string | null>(null)
+  const early = useRef<LiveSearchEvent[]>([])
 
   useEffect(
     () =>
-      subscribeEvent('search:live', (ev) =>
-        setRuns((prev) => ({ ...prev, [ev.searchId]: reduceRun(prev[ev.searchId], ev) })),
-      ),
+      subscribeEvent('search:live', (ev) => {
+        if (activeId.current === null) {
+          early.current.push(ev)
+          return
+        }
+        if (ev.searchId !== activeId.current) return
+        setRun((r) => (r && r.id === ev.searchId ? applyEvent(r, ev) : r))
+      }),
     [],
   )
-
-  const run = activeId ? (runs[activeId] ?? EMPTY) : null
-  const running = activeId !== null && !(run?.finished ?? false)
 
   const start = useCallback(async (scope: SearchScope, text: string) => {
     setStarting(true)
     setStartError(null)
+    setRun(null)
+    activeId.current = null
+    early.current = []
     try {
       const id = await api.startLiveSearch(scope, text)
-      setActiveId(id)
+      let next: Run = {
+        id,
+        signature: JSON.stringify([scope, text]),
+        results: [],
+        scanned: 0,
+        finished: false,
+        cancelled: false,
+        error: null,
+      }
+      for (const ev of early.current) if (ev.searchId === id) next = applyEvent(next, ev)
+      early.current = []
+      activeId.current = id
+      setRun(next)
     } catch (e) {
       setStartError(toErrorDto(e).message)
     } finally {
@@ -61,24 +83,34 @@ export function useLiveSearch() {
   }, [])
 
   const cancel = useCallback(async () => {
-    if (!activeId) return
+    if (!activeId.current) return
     try {
-      await api.cancelLiveSearch(activeId)
+      await api.cancelLiveSearch(activeId.current)
     } catch (e) {
       setStartError(toErrorDto(e).message)
     }
-  }, [activeId])
+  }, [])
+
+  /** Forget the active run (its late events are ignored). */
+  const reset = useCallback(() => {
+    activeId.current = null
+    early.current = []
+    setRun(null)
+    setStartError(null)
+  }, [])
 
   return {
     start,
     cancel,
+    reset,
     starting,
-    running,
+    running: run !== null && !run.finished,
+    signature: run?.signature ?? null,
     results: run?.results ?? [],
     scanned: run?.scanned ?? 0,
     finished: run?.finished ?? false,
     cancelled: run?.cancelled ?? false,
     error: startError ?? run?.error ?? null,
-    hasRun: activeId !== null,
+    hasRun: run !== null,
   }
 }
