@@ -69,6 +69,18 @@ describe('parseNumericFields', () => {
   })
 })
 
+describe('SettingsView (untouched numeric fields)', () => {
+  it('does not rewrite a non-round temp limit when only another setting changes', async () => {
+    const user = userEvent.setup()
+    const odd = { ...prefs, tempLimitBytes: 1_000_000_000 }
+    m.getPreferences.mockResolvedValue(odd)
+    renderWithProviders(<SettingsView />)
+    await user.click(await screen.findByRole('switch', { name: 'Show hidden files' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(m.setPreferences).toHaveBeenCalledWith({ ...odd, showHidden: true }))
+  })
+})
+
 describe('SettingsView', () => {
   it('saves only the changed general preferences, merged over the stored ones', async () => {
     const user = userEvent.setup()

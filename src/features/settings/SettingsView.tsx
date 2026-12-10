@@ -111,7 +111,7 @@ function PreferencesForm({ prefs, onClose }: FormProps) {
 
   const save = async () => {
     setSaveError(null)
-    const parsed = parseNumericFields(fields)
+    const parsed = parseNumericFields(fields, base)
     if (!parsed.ok) {
       setFieldErrors(parsed.errors)
       return

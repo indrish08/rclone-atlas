@@ -21,37 +21,40 @@ export function fieldsFromPreferences(p: Preferences): NumericFields {
   }
 }
 
-/** Validate the text fields; returns either the parsed patch or per-field errors. */
+export type NumericPatch = Partial<
+  Pick<Preferences, 'transferConcurrency' | 'tempLimitBytes' | 'tempMaxAgeHours'>
+>
+
+/**
+ * Validate the text fields. Only fields whose text differs from `base` are
+ * validated and included in the patch, so untouched values are never rewritten
+ * (e.g. a stored limit that is not a round GiB value).
+ */
 export function parseNumericFields(
   f: NumericFields,
-):
-  | { ok: true; patch: Pick<Preferences, 'transferConcurrency' | 'tempLimitBytes' | 'tempMaxAgeHours'> }
-  | { ok: false; errors: FieldErrors } {
+  base?: NumericFields,
+): { ok: true; patch: NumericPatch } | { ok: false; errors: FieldErrors } {
+  const changed = (k: keyof NumericFields) => !base || f[k] !== base[k]
   const errors: FieldErrors = {}
-  const concurrency = Number(f.concurrency)
-  if (
-    f.concurrency.trim() === '' ||
-    !Number.isInteger(concurrency) ||
-    concurrency < MIN_CONCURRENCY ||
-    concurrency > MAX_CONCURRENCY
-  ) {
-    errors.concurrency = `Enter a whole number from ${MIN_CONCURRENCY} to ${MAX_CONCURRENCY}.`
+  const patch: NumericPatch = {}
+  if (changed('concurrency')) {
+    const n = Number(f.concurrency)
+    if (f.concurrency.trim() === '' || !Number.isInteger(n) || n < MIN_CONCURRENCY || n > MAX_CONCURRENCY) {
+      errors.concurrency = `Enter a whole number from ${MIN_CONCURRENCY} to ${MAX_CONCURRENCY}.`
+    } else patch.transferConcurrency = n
   }
-  const gib = Number(f.tempLimitGiB)
-  if (f.tempLimitGiB.trim() === '' || !Number.isFinite(gib) || gib < 0.1 || gib > 100_000) {
-    errors.tempLimitGiB = 'Enter a size of at least 0.1 GiB.'
+  if (changed('tempLimitGiB')) {
+    const gib = Number(f.tempLimitGiB)
+    if (f.tempLimitGiB.trim() === '' || !Number.isFinite(gib) || gib < 0.1 || gib > 100_000) {
+      errors.tempLimitGiB = 'Enter a size of at least 0.1 GiB.'
+    } else patch.tempLimitBytes = Math.round(gib * GIB)
   }
-  const hours = Number(f.tempMaxAgeHours)
-  if (f.tempMaxAgeHours.trim() === '' || !Number.isInteger(hours) || hours < 1 || hours > 24 * 365) {
-    errors.tempMaxAgeHours = 'Enter a whole number of hours from 1 to 8760.'
+  if (changed('tempMaxAgeHours')) {
+    const h = Number(f.tempMaxAgeHours)
+    if (f.tempMaxAgeHours.trim() === '' || !Number.isInteger(h) || h < 1 || h > 24 * 365) {
+      errors.tempMaxAgeHours = 'Enter a whole number of hours from 1 to 8760.'
+    } else patch.tempMaxAgeHours = h
   }
   if (Object.keys(errors).length) return { ok: false, errors }
-  return {
-    ok: true,
-    patch: {
-      transferConcurrency: concurrency,
-      tempLimitBytes: Math.round(gib * GIB),
-      tempMaxAgeHours: hours,
-    },
-  }
+  return { ok: true, patch }
 }
