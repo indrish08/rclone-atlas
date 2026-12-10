@@ -8,11 +8,13 @@ interface SelectionState {
   /** Entries currently selected in the active tab's file list. */
   selected: FileEntry[]
   setSelected: (entries: FileEntry[]) => void
+  clear: () => void
 }
 
 export const useSelectionStore = create<SelectionState>((set) => ({
   selected: [],
   setSelected: (selected) => set({ selected }),
+  clear: () => set((s) => (s.selected.length === 0 ? s : { selected: [] })),
 }))
 
 export function useSelectedEntries(): FileEntry[] {

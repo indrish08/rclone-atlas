@@ -5,3 +5,8 @@ src-tauri/gen
 src-tauri/target
 package-lock.json
 *.md
+.superpowers
+crates
+src-tauri/target
+src-tauri/gen
+tests/fixtures

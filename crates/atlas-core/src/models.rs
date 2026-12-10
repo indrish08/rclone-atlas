@@ -353,7 +353,11 @@ pub struct SetupStatus {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "type"
+)]
 pub enum Endpoint {
     /// Absolute path on the local machine (OS-native form).
     Local {
@@ -490,7 +494,11 @@ pub struct DeleteFailure {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "status")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "status"
+)]
 pub enum OpenFileResult {
     /// Download job started; the file opens when it completes.
     Started { job_id: String },
@@ -531,7 +539,11 @@ pub struct TransferHistoryEntry {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "type"
+)]
 pub enum SearchScope {
     All,
     Remote {
@@ -580,7 +592,11 @@ pub struct SearchResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "type"
+)]
 pub enum LiveSearchEvent {
     Results {
         search_id: String,
@@ -621,7 +637,11 @@ pub struct CacheStats {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "type"
+)]
 pub enum CacheClearScope {
     /// The directory snapshot and all cached descendants.
     Directory {
@@ -665,7 +685,11 @@ pub enum ThemePreference {
 
 /// When a cached listing needs background revalidation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "mode")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "mode"
+)]
 pub enum CacheTtl {
     /// Revalidate when the snapshot is older than `seconds`.
     After { seconds: u64 },
@@ -786,6 +810,21 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&small).unwrap()["size"],
             serde_json::json!(5)
+        );
+    }
+
+    #[test]
+    fn tagged_enum_fields_are_camel_case() {
+        let v = serde_json::to_value(OpenFileResult::Started { job_id: "j".into() }).unwrap();
+        assert_eq!(v, serde_json::json!({"status": "started", "jobId": "j"}));
+        let v = serde_json::to_value(LiveSearchEvent::Progress {
+            search_id: "s".into(),
+            directories_scanned: 2,
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"type": "progress", "searchId": "s", "directoriesScanned": 2})
         );
     }
 }

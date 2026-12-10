@@ -615,5 +615,5 @@ Use `api`/`onEvent` from `@/lib/ipc` only; UI primitives from
   with root refusal; no `sync` deletes otherwise.
 - D7: Remotes referenced by name in bookmarks so clearing cache never removes them.
 - D8: Stale RC job protection via `RcJobHandle.instance`.
-- D9: Parallel workers in separate worktrees with strict file ownership
-  (user-mandated parallelism overrides the one-implementer-at-a-time default).
+- D9: Workers in separate worktrees with strict file ownership. Superseded execution
+  policy (CLAUDE.md): one Sonnet worker at a time by default, at most two.

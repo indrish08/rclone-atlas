@@ -3,7 +3,8 @@
 //! The RC credentials and any config password are registered at runtime with
 //! [`register_secret`]; [`redact`] replaces registered secrets and common
 //! credential-looking patterns (`token`, `password`, `pass`, `secret`,
-//! `client_secret`, `Authorization` header values) with `***`.
+//! `client_secret`, `Authorization` header values, URL userinfo such as
+//! `http://user:pass@host`) with `***`.
 
 use std::sync::{Mutex, OnceLock};
 
@@ -40,7 +41,31 @@ pub fn redact(input: &str) -> String {
             out = out.replace(s.as_str(), "***");
         }
     }
-    redact_key_values(&out)
+    redact_key_values(&redact_url_userinfo(&out))
+}
+
+/// Replace the `user:pass@` part of `scheme://user:pass@host/...` URLs.
+fn redact_url_userinfo(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find("://") {
+        let (head, tail) = rest.split_at(pos + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| matches!(c, '/' | '?' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
+            .unwrap_or(tail.len());
+        let authority = &tail[..end];
+        match authority.rfind('@') {
+            Some(at) => {
+                out.push_str("***");
+                out.push_str(&authority[at..]);
+            }
+            None => out.push_str(authority),
+        }
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Replace values following `key=`, `key:`, `"key":` for sensitive keys.
@@ -136,5 +161,122 @@ mod tests {
             "Authorization: Basic ***"
         );
         assert_eq!(redact("passage of time"), "passage of time");
+    }
+
+    #[test]
+    fn redacts_url_userinfo() {
+        assert_eq!(
+            redact("GET http://user:p4ssw0rd@127.0.0.1:5572/rc/noop failed"),
+            "GET http://***@127.0.0.1:5572/rc/noop failed"
+        );
+        assert_eq!(
+            redact("sftp://bob@example.com/path"),
+            "sftp://***@example.com/path"
+        );
+        // No userinfo: untouched.
+        assert_eq!(
+            redact("http://127.0.0.1:5572/rc/noop"),
+            "http://127.0.0.1:5572/rc/noop"
+        );
+        // An '@' in the path is not userinfo.
+        assert_eq!(
+            redact("https://host.example/a@b"),
+            "https://host.example/a@b"
+        );
+        // Inside JSON / quotes.
+        let r = redact(r#"{"url":"http://u:secretpw@host:1/x"}"#);
+        assert!(!r.contains("secretpw"), "{r}");
+        assert!(r.contains("host:1/x"), "{r}");
+        // Multiple URLs.
+        let r = redact("a http://u1:pw1x@h1/ b ftp://u2:pw2x@h2/");
+        assert!(!r.contains("pw1x") && !r.contains("pw2x"), "{r}");
+    }
+
+    #[test]
+    fn redacts_query_strings() {
+        assert_eq!(
+            redact("https://x.example/cb?code=1&access_token=AAA111&state=ok"),
+            "https://x.example/cb?code=1&access_token=***&state=ok"
+        );
+        // Unquoted values run to a space/`&`/`,`/`}`/newline: a `#` is NOT a
+        // terminator, so a secret containing `#` is never partially leaked
+        // (over-redaction is the safe failure mode).
+        assert_eq!(
+            redact("/auth?client_secret=zz#z999"),
+            "/auth?client_secret=***"
+        );
+    }
+
+    #[test]
+    fn redacts_headers_case_insensitively() {
+        assert_eq!(
+            redact("authorization: Bearer abc.def.ghi"),
+            "authorization: Bearer ***"
+        );
+        assert_eq!(
+            redact("AUTHORIZATION: Basic Zm9vOmJhcg=="),
+            "AUTHORIZATION: Basic ***"
+        );
+        assert_eq!(
+            redact("Content-Type: application/json"),
+            "Content-Type: application/json"
+        );
+    }
+
+    #[test]
+    fn redacts_json_values_and_keeps_structure() {
+        let r = redact(r#"{"user":"bob","password":"hunter2","type":"sftp","pass":"abcd"}"#);
+        assert_eq!(
+            r,
+            r#"{"user":"bob","password":"***","type":"sftp","pass":"***"}"#
+        );
+        let r = redact(r#"{"client_secret": "S3CRET", "n": 1}"#);
+        assert!(!r.contains("S3CRET"), "{r}");
+        assert!(r.contains("\"n\": 1"), "{r}");
+    }
+
+    #[test]
+    fn redacts_nested_escaped_json() {
+        // rclone stores OAuth tokens as a JSON string inside JSON.
+        let inner = r#"{"access_token":"ya29.LEAK","token_type":"Bearer","refresh_token":"1//LEAK2","expiry":"2026-01-01T00:00:00Z"}"#;
+        let outer = serde_json::json!({"type": "drive", "token": inner}).to_string();
+        let r = redact(&outer);
+        assert!(!r.contains("LEAK"), "{r}");
+        assert!(r.contains("drive"), "{r}");
+        // Doubly escaped.
+        let twice = serde_json::json!({ "config": outer }).to_string();
+        let r = redact(&twice);
+        assert!(!r.contains("LEAK"), "{r}");
+    }
+
+    #[test]
+    fn redacts_multiline_text() {
+        let text =
+            "ERROR : sftp: login failed\npassword = hunter2\nstill fine\ntoken: tk_12345\nend";
+        let r = redact(text);
+        assert!(!r.contains("hunter2") && !r.contains("tk_12345"), "{r}");
+        assert!(r.contains("still fine") && r.contains("end"), "{r}");
+        assert_eq!(r.lines().count(), 5);
+    }
+
+    #[test]
+    fn registered_secret_is_redacted_everywhere_including_urls_and_errors() {
+        register_secret("Zq9-registered-rc-secret");
+        let r = redact(
+            "dial http://x:Zq9-registered-rc-secret@127.0.0.1:9/ ; again Zq9-registered-rc-secret",
+        );
+        assert!(!r.contains("Zq9-registered-rc-secret"), "{r}");
+    }
+
+    #[test]
+    fn short_secrets_are_not_registered_and_harmless_text_is_kept() {
+        register_secret("abc"); // < 4 chars: ignored, must not mangle text
+        assert_eq!(redact("abc def"), "abc def");
+        assert_eq!(redact("tokenizer passes"), "tokenizer passes");
+        assert_eq!(redact(""), "");
+        assert_eq!(
+            redact("unicode: ünï ✓ password=pä55"),
+            "unicode: ünï ✓ password=***"
+        );
     }
 }
