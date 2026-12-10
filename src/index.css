@@ -8,7 +8,6 @@
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.2 0 0);
   --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.5 0 0);
   --border: oklch(0.9 0 0);
   --input: oklch(0.9 0 0);
   --ring: oklch(0.62 0.17 255);
@@ -24,8 +23,12 @@
   --success: oklch(0.65 0.15 150);
   --popover: oklch(1 0 0 / 0.92);
   --popover-foreground: oklch(0.2 0 0);
-  --glass: oklch(0.97 0 0 / 0.72);
-  --glass-border: oklch(1 0 0 / 0.5);
+  --glass: oklch(0.975 0.002 255 / 0.72);
+  --glass-border: oklch(1 0 0 / 0.55);
+  --glass-solid: oklch(0.965 0.002 255);
+  --glass-highlight: oklch(1 0 0 / 0.6);
+  --hover: oklch(0 0 0 / 0.05);
+  --muted-foreground: oklch(0.47 0 0);
   --radius: 0.5rem;
 }
 
@@ -33,7 +36,6 @@
   --background: oklch(0.19 0 0);
   --foreground: oklch(0.93 0 0);
   --muted: oklch(0.24 0 0);
-  --muted-foreground: oklch(0.65 0 0);
   --border: oklch(0.3 0 0);
   --input: oklch(0.32 0 0);
   --ring: oklch(0.65 0.16 255);
@@ -49,8 +51,12 @@
   --success: oklch(0.7 0.14 150);
   --popover: oklch(0.23 0 0 / 0.92);
   --popover-foreground: oklch(0.93 0 0);
-  --glass: oklch(0.22 0 0 / 0.7);
-  --glass-border: oklch(1 0 0 / 0.08);
+  --glass: oklch(0.23 0.004 255 / 0.7);
+  --glass-border: oklch(1 0 0 / 0.09);
+  --glass-solid: oklch(0.23 0.004 255);
+  --glass-highlight: oklch(1 0 0 / 0.07);
+  --hover: oklch(1 0 0 / 0.07);
+  --muted-foreground: oklch(0.72 0 0);
 }
 
 @theme inline {
@@ -75,10 +81,14 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
+  --color-hover: var(--hover);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 4px);
-  --font-sans: 'Inter Variable', 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-sans:
+    'Inter Variable', Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue',
+    sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
 }
 
 @layer base {
@@ -102,5 +112,67 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+@layer components {
+  /* Glass: sidebar, toolbar, menus, dialogs ONLY. Never the scrolling file list. */
+  .glass-surface {
+    background-color: var(--glass);
+    backdrop-filter: blur(24px) saturate(1.5);
+    -webkit-backdrop-filter: blur(24px) saturate(1.5);
+    border-color: var(--glass-border);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+  }
+  .opaque-surface {
+    background-color: var(--glass-solid);
+    border-color: var(--border);
+  }
+}
+
+/* Opaque fallbacks: no backdrop-filter support, or the user chose Reduce transparency. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass: var(--glass-solid);
+    --popover: var(--glass-solid);
+  }
+}
+html[data-reduce-transparency='true'] {
+  --glass: var(--glass-solid);
+  --popover: var(--glass-solid);
+  --glass-highlight: transparent;
+}
+html[data-reduce-transparency='true'] * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  input,
+  textarea,
+  [contenteditable='true'] {
+    user-select: text;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.5 0 0 / 0.35);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.5 0 0 / 0.55);
+    background-clip: content-box;
+    border: 3px solid transparent;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
   }
 }
