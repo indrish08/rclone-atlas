@@ -172,12 +172,18 @@ pub(crate) fn map_rc_error(http_status: u16, body: &str) -> AppError {
     }
     let (message, status, structured) = match serde_json::from_str::<Body>(body) {
         Ok(b) if !b.error.is_empty() => (b.error, b.status.unwrap_or(http_status), true),
+        // Raw fallback: never echo a JSON body (its `input` may hold secrets).
+        _ if serde_json::from_str::<Value>(body).is_ok() => (
+            format!("rclone error (HTTP {http_status})"),
+            http_status,
+            false,
+        ),
         _ => (body.trim().to_string(), http_status, false),
     };
     if !structured && http_status == 401 {
         // The RC server itself (plain-text "Unauthorized") rejected our
-        // credentials: a bug on our side, not a remote problem.
-        return AppError::Internal("rclone RC rejected our credentials".into());
+        // credentials.
+        return AppError::AuthFailed("rclone RC rejected our credentials".into());
     }
     let message = truncate(redact::redact(&message));
     let m = message.to_ascii_lowercase();
@@ -540,6 +546,9 @@ pub(crate) fn job_request(op: &JobOp, group: &str) -> AppResult<(&'static str, V
     }
     let (method, mut params) = match op {
         JobOp::CopyFile { src, dst } | JobOp::MoveFile { src, dst } => {
+            if matches!(op, JobOp::MoveFile { .. }) {
+                require_movable_source(src)?;
+            }
             let (src_fs, src_remote) = entry_addr(src)?;
             let (dst_fs, dst_remote) = entry_addr(dst)?;
             let method = if matches!(op, JobOp::CopyFile { .. }) {
@@ -556,16 +565,35 @@ pub(crate) fn job_request(op: &JobOp, group: &str) -> AppResult<(&'static str, V
             "sync/copy",
             json!({"srcFs": dir_fs(src)?, "dstFs": dir_fs(dst)?, "createEmptySrcDirs": true}),
         ),
-        JobOp::MoveDir { src, dst } => (
-            "sync/move",
-            json!({"srcFs": dir_fs(src)?, "dstFs": dir_fs(dst)?,
+        JobOp::MoveDir { src, dst } => {
+            require_movable_source(src)?;
+            (
+                "sync/move",
+                json!({"srcFs": dir_fs(src)?, "dstFs": dir_fs(dst)?,
                    "createEmptySrcDirs": true, "deleteEmptySrcDirs": true}),
-        ),
+            )
+        }
     };
     let obj = params.as_object_mut().expect("object literal");
     obj.insert("_async".into(), json!(true));
     obj.insert("_group".into(), json!(group));
     Ok((method, params))
+}
+
+/// A move deletes its source: refuse a remote root or a local filesystem root.
+fn require_movable_source(src: &Endpoint) -> AppResult<()> {
+    match src {
+        Endpoint::Remote { location } => require_non_root(location, "move"),
+        Endpoint::Local { path } => {
+            if absolute_local(path)?.parent().is_none() {
+                Err(AppError::InvalidInput(
+                    "refusing to move a local filesystem root".into(),
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
 }
 
 fn require_non_root(loc: &RemotePath, what: &str) -> AppResult<()> {
@@ -577,6 +605,13 @@ fn require_non_root(loc: &RemotePath, what: &str) -> AppResult<()> {
     } else {
         Ok(())
     }
+}
+
+fn require_group(group: &str) -> AppResult<()> {
+    if group.is_empty() {
+        return Err(AppError::InvalidInput("empty stats group".into()));
+    }
+    Ok(())
 }
 
 fn fs_args(loc: &RemotePath) -> AppResult<Value> {
@@ -690,10 +725,12 @@ impl RcloneApi for RcClient {
     }
 
     async fn group_stats(&self, group: &str) -> AppResult<RcGroupStats> {
+        require_group(group)?;
         parse_group_stats(self.call("core/stats", json!({"group": group})).await?)
     }
 
     async fn delete_group_stats(&self, group: &str) -> AppResult<()> {
+        require_group(group)?;
         self.call("core/stats-delete", json!({"group": group}))
             .await?;
         Ok(())
@@ -936,11 +973,14 @@ mod tests {
             m("something odd", 500),
             AppError::Rclone { status: 500, .. }
         ));
-        // Plain-text 401 from the RC server itself is an internal fault.
+        // Plain-text 401 from the RC server itself is an auth failure.
         assert!(matches!(
             map_rc_error(401, "Unauthorized\n"),
-            AppError::Internal(_)
+            AppError::AuthFailed(_)
         ));
+        // A JSON body without `error` is never echoed.
+        let e = map_rc_error(500, r#"{"input":{"pass":"SECRET-INPUT"}}"#);
+        assert!(!format!("{e:?}").contains("SECRET-INPUT"));
         // The `input` echo never leaks, even into unclassified errors.
         let e = m("something odd", 500);
         assert!(!format!("{e:?}").contains("SECRET-INPUT"));
@@ -1010,16 +1050,49 @@ mod tests {
         );
         let (m, p) = job_request(
             &JobOp::MoveDir {
-                src: remote("a", ""),
+                src: remote("a", "d"),
                 dst: remote("b", "x"),
             },
             "g",
         )
         .unwrap();
         assert_eq!(m, "sync/move");
-        assert_eq!(p["srcFs"], "a:");
+        assert_eq!(p["srcFs"], "a:d");
         assert_eq!(p["dstFs"], "b:x");
         assert_eq!(p["deleteEmptySrcDirs"], true);
+        // moving a remote root or a local filesystem root is refused
+        assert!(job_request(
+            &JobOp::MoveDir {
+                src: remote("a", ""),
+                dst: remote("b", "x")
+            },
+            "g"
+        )
+        .is_err());
+        assert!(job_request(
+            &JobOp::MoveDir {
+                src: local("/"),
+                dst: remote("b", "x")
+            },
+            "g"
+        )
+        .is_err());
+        assert!(job_request(
+            &JobOp::MoveFile {
+                src: local("/"),
+                dst: remote("b", "x")
+            },
+            "g"
+        )
+        .is_err());
+        assert!(job_request(
+            &JobOp::MoveFile {
+                src: remote("a", ""),
+                dst: remote("b", "x")
+            },
+            "g"
+        )
+        .is_err());
         // relative / empty local paths and empty groups are refused
         assert!(job_request(
             &JobOp::CopyDir {

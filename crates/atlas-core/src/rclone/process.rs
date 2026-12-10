@@ -211,8 +211,10 @@ async fn try_start(spec: &DaemonSpec<'_>) -> Result<Daemon, StartFailure> {
         .arg("--rc-addr")
         .arg(format!("127.0.0.1:{port}"))
         // Finished jobs stay queryable long enough for slow pollers
-        // (rclone's default is 60 s).
-        .args(["--rc-job-expire-duration", "1h"])
+        // (rclone's default is 60 s). Kept short (10 m, not 1 h) because
+        // finished job output (possibly large listings) stays in rclone's
+        // memory until expiry; nothing depends on a longer window.
+        .args(["--rc-job-expire-duration", "10m"])
         .env("RCLONE_RC_USER", &user)
         .env("RCLONE_RC_PASS", &pass)
         .stdout(Stdio::null())
@@ -342,7 +344,6 @@ mod job {
     //! Minimal Job Object binding (kernel32 via `extern "system"`, no extra
     //! crate). NOT compiled or run in the Linux development environment.
     use std::ffi::c_void;
-    use std::os::windows::io::AsRawHandle;
 
     type Handle = *mut c_void;
 
@@ -393,7 +394,7 @@ mod job {
         /// Best effort: `None` if the job could not be set up (we still
         /// have kill_on_drop and core/quit as the baseline).
         pub(super) fn assign(child: &tokio::process::Child) -> Option<Self> {
-            let process = child.as_raw_handle() as Handle;
+            let process = child.raw_handle()? as Handle;
             // SAFETY: plain Win32 calls with valid, owned arguments.
             unsafe {
                 let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
