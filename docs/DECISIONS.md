@@ -43,3 +43,11 @@ while building tests/docs/security (W8).
   stay at 0 errors.
 - **D16 — Docs record verification status.** Anything not run on this Linux
   machine (Windows, real providers) is marked unverified rather than claimed.
+- **D17 — `freezePrototype: false`.** Freezing built-in prototypes made
+  recharts/redux-toolkit throw at module load (blank window, found by the first
+  real launch). Mitigations kept: strict CSP with no inline scripts, minimal
+  capabilities (`core:default` + dialog open/ask/message), no remote content.
+- **D18 — Orphan rcd handling.** Unix signals run the normal graceful shutdown;
+  after a crash, the next launch reaps a stale rcd only when pid, `/proc` start
+  time and `rcd --rc-addr 127.0.0.1:<port>` cmdline all match the recorded state
+  (Linux). Windows relies on the Job Object; macOS has no reaper (limitation).
