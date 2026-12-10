@@ -8,7 +8,7 @@ Read `docs/ARCHITECTURE.md` first, then `docs/PLAN.md` (Global Constraints, File
 ```bash
 cargo fmt --all -- --check
 CARGO_BUILD_JOBS=2 cargo clippy -p atlas-core --all-targets --features testing -- -D warnings
-CARGO_BUILD_JOBS=2 cargo test  -p atlas-core --features testing   # integration tests need the feature
+CARGO_BUILD_JOBS=2 cargo test  -p atlas-core --features testing   # `testing` feature is needed only by tests using atlas_core::testing (FakeRclone); current integration tests run without it
 cargo test -p atlas-core --features testing --test real_rclone -- --ignored   # real rclone, temp dirs only
 UPDATE_FIXTURES=1 cargo test -p atlas-core --test ipc_contract    # after an intentional models.rs change
 npm run lint && npm run typecheck && npm run test && npm run build

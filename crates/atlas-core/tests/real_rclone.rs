@@ -49,8 +49,6 @@ async fn env() -> Option<Env> {
     };
     let tmp = tempfile::tempdir().unwrap();
     let (root, config) = setup_config(tmp.path());
-    // Never let the user's config leak in.
-    std::env::set_var("RCLONE_CONFIG", &config);
     let manager = RcloneManager::new(
         RcloneSettings {
             executable: Some(rclone.display().to_string()),

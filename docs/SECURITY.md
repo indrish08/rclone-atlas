@@ -25,7 +25,7 @@ supplied by the user.
 ## RC daemon
 
 * Bound to `127.0.0.1` only, random free port, never `0.0.0.0`; `--rc-no-auth`
-  is never used. Verified: with empty `RCLONE_RC_USER/PASS` rclone silently
+  is never used. Verified against real rclone 1.60.1: with empty `RCLONE_RC_USER/PASS` rclone silently
   disables auth, so credentials are 32+ random bytes (base64), non-empty,
   generated per daemon start.
 * Credentials are passed to the child by **environment variables**

@@ -36,9 +36,15 @@ npm run tauri build    # NSIS + MSI installers in src-tauri/target/release/bundl
 
 ## Verified here (Linux)
 
-* All core logic, the RC client contract against rclone 1.60.1, redaction, the
-  cache and transfer services, path canonicalisation (`RemotePath` is purely
-  `/`-based and platform independent).
+Only these are verified so far (see `docs/PROGRESS.md`): raw RC behaviour
+against a real rclone 1.60.1 (`rclone_rc_behaviour`), redaction, `RemotePath`
+canonicalisation (purely `/`-based) and the mock RC server. The RC client,
+cache and transfer services were not merged or run when this was written.
+
+**CI note:** the `rclone_rc_behaviour` suite and everything else has never run
+on Windows. Its first Windows CI failures may be test-environment issues
+(rclone install via choco, temp paths with drive letters in `fs`, process
+teardown) rather than product bugs.
 
 ## Needs verification on Windows
 

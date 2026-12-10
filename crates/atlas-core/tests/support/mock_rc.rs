@@ -275,8 +275,13 @@ fn reason(status: u16) -> &'static str {
 }
 
 async fn write_response(sock: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) {
+    let www = if status == 401 {
+        "WWW-Authenticate: Basic realm=\"rclone\"\r\n"
+    } else {
+        ""
+    };
     let head = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\n{www}Content-Length: {}\r\nConnection: close\r\n\r\n",
         reason(status),
         body.len()
     );
