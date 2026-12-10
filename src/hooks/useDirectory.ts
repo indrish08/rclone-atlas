@@ -4,9 +4,10 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 
-import { api, onEvent } from '@/lib/ipc'
+import { api, onEvent, toErrorDto } from '@/lib/ipc'
 import type { DirectoryListing, DirectoryStatus, RemotePath } from '@/types/ipc'
 
+import { useOperationError } from './operationError'
 import { useSingleton } from './singleton'
 
 export const dirKey = (loc: RemotePath) => ['dir', loc.remote, loc.path] as const
@@ -50,10 +51,19 @@ export function useDirectoryEvents(): void {
 
 export function useDirectory(location: RemotePath | null) {
   useDirectoryEvents()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: location ? dirKey(location) : ['dir', null],
-    queryFn: () => api.getDirectory(location!),
+    queryFn: async () => {
+      const fetched = await api.getDirectory(location!)
+      // An event may have delivered a newer listing while this call was in flight.
+      const current = qc.getQueryData<DirectoryListing>(dirKey(location!))
+      return current && current.generation > fetched.generation ? current : fetched
+    },
     enabled: !!location,
+    // Cache-first on the backend: revisiting a folder asks again (returns at once,
+    // lets the backend revalidate if expired) while the old data stays on screen.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Infinity,
@@ -70,7 +80,8 @@ export function useRefreshDirectory() {
       if (before) qc.setQueryData<DirectoryListing>(dirKey(location), { ...before, state: 'refreshing' })
       try {
         await api.refreshDirectory(location)
-      } catch {
+      } catch (e) {
+        useOperationError.getState().setError(`Refresh failed: ${toErrorDto(e).message}`)
         // Never blank the listing: put the previous state back.
         if (before) qc.setQueryData<DirectoryListing>(dirKey(location), before)
       }

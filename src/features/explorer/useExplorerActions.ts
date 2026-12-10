@@ -1,6 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { useCallback, useState } from 'react'
 
+import { useOperationError } from '@/hooks/operationError'
 import { api, toErrorDto } from '@/lib/ipc'
 import { displayPath, parentOf } from '@/lib/paths'
 import { useTabsStore } from '@/stores/tabs'
@@ -40,10 +41,11 @@ function isInside(dir: RemotePath, container: RemotePath): boolean {
 /** Operations and dialog state for the explorer of `location`. */
 export function useExplorerActions(location: RemotePath | null, selection: FileEntry[], refresh: () => void) {
   const [dialog, setDialog] = useState<ExplorerDialog | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const error = useOperationError((s) => s.error)
+  const setError = useOperationError((s) => s.setError)
   const clipboard = useClipboardStore()
 
-  const fail = useCallback((e: unknown) => setError(toErrorDto(e).message), [])
+  const fail = useCallback((e: unknown) => setError(toErrorDto(e).message), [setError])
   const entryLocation = useCallback(
     (e: FileEntry): RemotePath => ({ remote: location!.remote, path: e.path }),
     [location],
@@ -70,7 +72,7 @@ export function useExplorerActions(location: RemotePath | null, selection: FileE
         fail(e)
       }
     },
-    [enqueue, fail],
+    [enqueue, fail, setError],
   )
 
   const resolveConflicts = useCallback(
@@ -159,7 +161,7 @@ export function useExplorerActions(location: RemotePath | null, selection: FileE
       return
     }
     await startTransfer(mode, sources.map(remote), remote(location))
-  }, [location, startTransfer])
+  }, [location, startTransfer, setError])
 
   const openEntry = useCallback(
     async (entry: FileEntry) => {

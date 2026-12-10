@@ -1,7 +1,7 @@
 // Owned by Worker 5. Restores tabs on startup (when prefs.restoreTabs) and
 // saves them (debounced). Rendered by `TabBar`; safe to call from several places.
 import { useSingleton } from '@/hooks/singleton'
-import { api } from '@/lib/ipc'
+import { api, toErrorDto } from '@/lib/ipc'
 import { toSessionState, useTabsStore } from '@/stores/tabs'
 
 const SAVE_DEBOUNCE_MS = 500
@@ -18,7 +18,9 @@ export function useSessionPersistence(): void {
       const json = JSON.stringify(session)
       if (json === lastSaved) return
       lastSaved = json
-      api.saveSession(session).catch(() => {})
+      api
+        .saveSession(session)
+        .catch((e) => console.warn('Could not save tab session:', toErrorDto(e).message))
     }
     const unsubscribe = useTabsStore.subscribe(() => {
       if (!ready) return
@@ -38,8 +40,9 @@ export function useSessionPersistence(): void {
             lastSaved = JSON.stringify(toSessionState(useTabsStore.getState()))
           }
         }
-      } catch {
+      } catch (e) {
         // Restoring is best effort; start with an empty tab.
+        console.warn('Could not restore tab session:', toErrorDto(e).message)
       }
       ready = true
     })()

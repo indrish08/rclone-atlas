@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -26,13 +26,14 @@ import {
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip'
 import { dirKey, useDirectory, useRefreshDirectory } from '@/hooks/useDirectory'
+import { useOperationError } from '@/hooks/operationError'
 import { useSessionPersistence } from '@/hooks/useSession'
 import { useShortcuts } from '@/hooks/useShortcuts'
 import { api, toErrorDto } from '@/lib/ipc'
-import { pathKey } from '@/lib/paths'
+import { parentOf, pathKey } from '@/lib/paths'
 import { useSelectionStore } from '@/stores/selection'
 import { useActiveTab } from '@/stores/tabs'
-import type { DirectoryListing, RemotePath } from '@/types/ipc'
+import type { DirectoryListing, FileEntry, RemotePath } from '@/types/ipc'
 
 import { useClipboardStore } from './clipboard'
 import { ExplorerDialogs } from './ExplorerDialogs'
@@ -87,6 +88,21 @@ function hasSnapshot(l: DirectoryListing): boolean {
   return l.lastRefreshedAt !== null || l.entries.length > 0 || l.state === 'fresh' || l.state === 'stale'
 }
 
+/** Selection for `location` built from entries (e.g. set by "Reveal in folder"). */
+function modelFromEntries(entries: FileEntry[], location: RemotePath | null): SelectionModel {
+  if (!location) return EMPTY_SELECTION
+  const inHere = entries.filter((e) => {
+    const parent = parentOf({ remote: location.remote, path: e.path })
+    return parent?.path === location.path
+  })
+  if (inHere.length === 0) return EMPTY_SELECTION
+  return { selected: new Set(inHere.map((e) => e.path)), anchor: inHere[0]!.path, focus: inHere[0]!.path }
+}
+
+function modelFromStore(location: RemotePath | null): SelectionModel {
+  return modelFromEntries(useSelectionStore.getState().selected, location)
+}
+
 export function ExplorerView() {
   const tab = useActiveTab()
   // Remount per tab/location: selection and filter are per directory; sort and widths persist.
@@ -112,7 +128,8 @@ function ExplorerPane({ location }: { location: RemotePath | null }) {
   const [sort, setSort] = useState<SortState>(loadSort)
   const [widths, setWidths] = useState<ColumnWidths>(loadWidths)
   const [filter, setFilter] = useState('')
-  const [model, setModel] = useState<SelectionModel>(EMPTY_SELECTION)
+  const [model, setModel] = useState<SelectionModel>(() => modelFromStore(location))
+  const published = useRef<FileEntry[] | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
 
@@ -127,9 +144,24 @@ function ExplorerPane({ location }: { location: RemotePath | null }) {
   const selectedEntries = useMemo(() => all.filter((e) => sel.selected.has(e.path)), [all, sel])
 
   useEffect(() => {
+    // Before the listing arrives the derived selection is empty; don't wipe a
+    // selection made for this folder by someone else (e.g. search "Reveal").
+    if (all.length === 0 && model.selected.size > 0) return
+    published.current = selectedEntries
     useSelectionStore.getState().setSelected(selectedEntries)
-  }, [selectedEntries])
-  useEffect(() => () => useSelectionStore.getState().clear(), [])
+  }, [selectedEntries, all, model])
+  useEffect(() => {
+    // Adopt selections set from outside (same-folder reveal).
+    return useSelectionStore.subscribe((state) => {
+      if (state.selected === published.current) return
+      published.current = state.selected
+      setModel(modelFromEntries(state.selected, location))
+    })
+  }, [location])
+  useEffect(() => {
+    useOperationError.getState().setError(null)
+    return () => useSelectionStore.getState().clear()
+  }, [])
 
   const refresh = useCallback(() => {
     if (location) void refreshDirectory(location)

@@ -205,3 +205,32 @@ describe('DirectoryStatusBar', () => {
     expect(await screen.findByText('Refresh failed — showing cached')).toBeInTheDocument()
   })
 })
+
+describe('history shortcuts', () => {
+  function Host() {
+    useShortcuts()
+    return <input aria-label="field" />
+  }
+  it('Alt+Left/Right/Up navigate, but not while typing in an input', () => {
+    setTabs(loc('a'))
+    useTabsStore.getState().openLocation(loc('a/b'))
+    useTabsStore.getState().openLocation(loc('a/b/c'))
+    wrap(<Host />)
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(loc('a/b'))
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true })
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(loc('a/b/c'))
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', altKey: true })
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(loc('a/b'))
+
+    const field = screen.getByLabelText('field')
+    fireEvent.keyDown(field, { key: 'ArrowLeft', altKey: true })
+    fireEvent.keyDown(field, { key: 'Backspace' })
+    fireEvent.keyDown(field, { key: 't', ctrlKey: true })
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(loc('a/b'))
+    expect(useTabsStore.getState().tabs).toHaveLength(1)
+    // Backspace outside inputs goes up.
+    fireEvent.keyDown(document.body, { key: 'Backspace' })
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(loc('a'))
+  })
+})

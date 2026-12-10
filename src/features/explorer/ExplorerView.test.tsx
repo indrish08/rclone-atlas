@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/ipc'
+import { useOperationError } from '@/hooks/operationError'
 import { useSelectionStore } from '@/stores/selection'
 import { useTabsStore } from '@/stores/tabs'
 import type { ConflictInfo, DirectoryListing, FileEntry, RemotePath } from '@/types/ipc'
@@ -85,6 +86,7 @@ beforeEach(() => {
   localStorage.clear()
   h.drop = null
   useClipboardStore.getState().clear()
+  useOperationError.getState().setError(null)
   useSelectionStore.getState().clear()
   useTabsStore.setState({
     tabs: [{ id: 't', location: here, history: [here], historyIndex: 0 }],
@@ -417,5 +419,117 @@ describe('transfers and conflicts', () => {
       conflict: 'error',
     })
     await waitFor(() => expect(useClipboardStore.getState().items).toHaveLength(0))
+  })
+})
+
+describe('revalidation, races and errors', () => {
+  it('asks the backend again when a cached folder is revisited, keeping the old rows meanwhile', async () => {
+    renderExplorer()
+    await screen.findByText('a.txt')
+    act(() => useTabsStore.getState().openLocation({ remote: 'gd', path: 'docs/sub' }))
+    await waitFor(() => expect(api.getDirectory).toHaveBeenCalledWith({ remote: 'gd', path: 'docs/sub' }))
+    const before = vi.mocked(api.getDirectory).mock.calls.filter((c) => c[0].path === 'docs').length
+    let release!: (l: DirectoryListing) => void
+    vi.mocked(api.getDirectory).mockImplementationOnce(() => new Promise((r) => (release = r)))
+    act(() => useTabsStore.getState().back())
+    // cached data is shown immediately even though the revalidating call is pending
+    expect(await screen.findByText('a.txt')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(vi.mocked(api.getDirectory).mock.calls.filter((c) => c[0].path === 'docs').length).toBe(
+        before + 1,
+      ),
+    )
+    release(listing(FILES))
+  })
+
+  it('does not let a slow getDirectory overwrite a newer listing event', async () => {
+    let release!: (l: DirectoryListing) => void
+    vi.mocked(api.getDirectory).mockImplementationOnce(() => new Promise((r) => (release = r)))
+    renderExplorer()
+    await waitFor(() => expect(h.handlers['directory:listing']).toBeDefined())
+    await waitFor(() => expect(release).toBeDefined())
+    act(() => h.handlers['directory:listing']!(listing([entry('fresh.txt')], { generation: 5 })))
+    await screen.findByText('fresh.txt')
+    await act(async () => release(listing(FILES, { generation: 1 })))
+    expect(screen.getByText('fresh.txt')).toBeInTheDocument()
+    expect(screen.queryByText('b.txt')).not.toBeInTheDocument()
+  })
+
+  it('surfaces a failed refresh in the error banner', async () => {
+    vi.mocked(api.refreshDirectory).mockRejectedValue({
+      kind: 'timeout',
+      message: 'too slow',
+      retryable: true,
+    })
+    renderExplorer()
+    await screen.findByText('a.txt')
+    fireEvent.keyDown(document.body, { key: 'F5' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed: too slow')
+    expect(screen.getByText('a.txt')).toBeInTheDocument()
+  })
+})
+
+describe('virtualisation', () => {
+  it('renders only a window of rows for 50k entries', async () => {
+    const many = Array.from({ length: 50_000 }, (_, i) => entry(`f${String(i).padStart(5, '0')}.txt`))
+    vi.mocked(api.getDirectory).mockResolvedValue(listing(many))
+    renderExplorer()
+    await screen.findByText('f00000.txt')
+    const rows = screen.getAllByRole('option').length
+    expect(rows).toBeGreaterThan(10)
+    expect(rows).toBeLessThan(100)
+  })
+})
+
+describe('shortcut typing guard', () => {
+  it('does not trigger Delete / Backspace shortcuts while typing in the filter box', async () => {
+    useTabsStore.setState({
+      tabs: [{ id: 't', location: here, history: [here], historyIndex: 0 }],
+    })
+    renderExplorer()
+    fireEvent.click(await screen.findByText('b.txt'))
+    const input = screen.getByLabelText('Filter this folder')
+    input.focus()
+    fireEvent.keyDown(input, { key: 'Delete' })
+    fireEvent.keyDown(input, { key: 'Backspace' })
+    fireEvent.keyDown(input, { key: 't', ctrlKey: true })
+    expect(screen.queryByText('Delete “b.txt”?')).not.toBeInTheDocument()
+    expect(useTabsStore.getState().tabs).toHaveLength(1)
+    expect(useTabsStore.getState().tabs[0]!.location).toEqual(here)
+  })
+})
+
+describe('delete wording for unknown trash support', () => {
+  it('says items may be permanently deleted when usesTrash is null', async () => {
+    vi.mocked(api.getRemoteCapabilities).mockResolvedValue({ usesTrash: null } as never)
+    renderExplorer()
+    fireEvent.click(await screen.findByText('b.txt'))
+    fireEvent.keyDown(document.body, { key: 'Delete' })
+    expect(await screen.findByText(/Items may be permanently deleted/)).toBeInTheDocument()
+  })
+})
+
+describe('reveal in folder (search integration)', () => {
+  it('keeps an entry selected when openLocation is followed by setSelected', async () => {
+    useTabsStore.setState({
+      tabs: [{ id: 't', location: { remote: 'gd', path: '' }, history: [], historyIndex: 0 }],
+    })
+    vi.mocked(api.getDirectory).mockImplementation(async (l) => ({ ...listing(FILES), location: l }))
+    renderExplorer()
+    await waitFor(() => expect(api.getDirectory).toHaveBeenCalled())
+    act(() => {
+      useTabsStore.getState().openLocation(here)
+      useSelectionStore.getState().setSelected([entry('c.txt')])
+    })
+    await screen.findByText('c.txt')
+    await waitFor(() => expect(row('c.txt')).toHaveAttribute('aria-selected', 'true'))
+    expect(useSelectionStore.getState().selected.map((e) => e.name)).toEqual(['c.txt'])
+  })
+
+  it('adopts a reveal selection when already in that folder', async () => {
+    renderExplorer()
+    await screen.findByText('a.txt')
+    act(() => useSelectionStore.getState().setSelected([entry('b.txt')]))
+    await waitFor(() => expect(row('b.txt')).toHaveAttribute('aria-selected', 'true'))
   })
 })
