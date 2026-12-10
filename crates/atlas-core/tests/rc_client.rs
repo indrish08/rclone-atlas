@@ -69,7 +69,10 @@ async fn list_dir_maps_entries_and_sizes() {
         "docs",
         vec![dir_entry("sub"), file_entry("a.txt", 6)],
     );
-    let entries = client(&mock, 1).list_dir(&rp("gdrive", "docs")).await.unwrap();
+    let entries = client(&mock, 1)
+        .list_dir(&rp("gdrive", "docs"))
+        .await
+        .unwrap();
     let file = entries.iter().find(|e| e.name == "a.txt").unwrap();
     assert_eq!((file.path.as_str(), file.size), ("docs/a.txt", Some(6)));
     let dir = entries.iter().find(|e| e.is_dir).unwrap();
@@ -84,7 +87,10 @@ async fn list_dir_maps_entries_and_sizes() {
 #[tokio::test]
 async fn missing_directory_maps_to_not_found() {
     let mock = MockRc::start().await;
-    let err = client(&mock, 1).list_dir(&rp("gdrive", "nope")).await.unwrap_err();
+    let err = client(&mock, 1)
+        .list_dir(&rp("gdrive", "nope"))
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::NotFound(_)), "{err:?}");
 }
 
@@ -93,7 +99,10 @@ async fn stat_none_when_item_is_null() {
     let mock = MockRc::start().await;
     mock.set_item("gd:", "a.txt", file_entry("a.txt", 3));
     let c = client(&mock, 1);
-    assert_eq!(c.stat(&rp("gd", "a.txt")).await.unwrap().unwrap().size, Some(3));
+    assert_eq!(
+        c.stat(&rp("gd", "a.txt")).await.unwrap().unwrap().size,
+        Some(3)
+    );
     assert!(c.stat(&rp("gd", "ghost")).await.unwrap().is_none());
 }
 
@@ -106,15 +115,24 @@ async fn mkdir_delete_and_purge_send_expected_requests() {
     c.mkdir(&rp("gd", "a/b")).await.unwrap();
     c.delete_file(&rp("gd", "a/f.txt")).await.unwrap();
     c.purge(&rp("gd", "a")).await.unwrap();
-    assert_eq!(mock.requests_to("operations/mkdir")[0].body["remote"], "a/b");
-    assert_eq!(mock.requests_to("operations/deletefile")[0].body["remote"], "a/f.txt");
+    assert_eq!(
+        mock.requests_to("operations/mkdir")[0].body["remote"],
+        "a/b"
+    );
+    assert_eq!(
+        mock.requests_to("operations/deletefile")[0].body["remote"],
+        "a/f.txt"
+    );
     assert_eq!(mock.requests_to("operations/purge")[0].body["remote"], "a");
 }
 
 #[tokio::test]
 async fn purge_refuses_remote_root_without_calling_rclone() {
     let mock = MockRc::start().await;
-    let err = client(&mock, 1).purge(&RemotePath::root("gd").unwrap()).await.unwrap_err();
+    let err = client(&mock, 1)
+        .purge(&RemotePath::root("gd").unwrap())
+        .await
+        .unwrap_err();
     assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
     assert!(mock.requests_to("operations/purge").is_empty());
 }
@@ -128,8 +146,12 @@ async fn async_job_progress_and_completion() {
     let job = c
         .start_job(
             JobOp::CopyFile {
-                src: Endpoint::Remote { location: rp("gd", "a.txt") },
-                dst: Endpoint::Remote { location: rp("s3", "bucket/a.txt") },
+                src: Endpoint::Remote {
+                    location: rp("gd", "a.txt"),
+                },
+                dst: Endpoint::Remote {
+                    location: rp("s3", "bucket/a.txt"),
+                },
             },
             "grp-1",
         )
@@ -159,7 +181,10 @@ async fn async_job_progress_and_completion() {
     let st = c.job_status(job).await.unwrap();
     assert!(st.finished && st.success);
     c.delete_group_stats("grp-1").await.unwrap();
-    assert_eq!(mock.requests_to("core/stats-delete")[0].body["group"], "grp-1");
+    assert_eq!(
+        mock.requests_to("core/stats-delete")[0].body["group"],
+        "grp-1"
+    );
 }
 
 #[tokio::test]
@@ -177,14 +202,21 @@ async fn failed_job_carries_error() {
     let job = c
         .start_job(
             JobOp::CopyDir {
-                src: Endpoint::Remote { location: rp("gd", "d") },
-                dst: Endpoint::Remote { location: rp("s3", "b/d") },
+                src: Endpoint::Remote {
+                    location: rp("gd", "d"),
+                },
+                dst: Endpoint::Remote {
+                    location: rp("s3", "b/d"),
+                },
             },
             "g",
         )
         .await
         .unwrap();
-    assert_eq!(mock.requests_to("sync/copy")[0].body["createEmptySrcDirs"], true);
+    assert_eq!(
+        mock.requests_to("sync/copy")[0].body["createEmptySrcDirs"],
+        true
+    );
     mock.finish_job(job.jobid, false, "object not found");
     let st = c.job_status(job).await.unwrap();
     assert!(st.finished && !st.success);
@@ -198,8 +230,12 @@ async fn cancellation_stops_the_job() {
     let job = c
         .start_job(
             JobOp::MoveFile {
-                src: Endpoint::Remote { location: rp("gd", "a") },
-                dst: Endpoint::Remote { location: rp("gd", "b") },
+                src: Endpoint::Remote {
+                    location: rp("gd", "a"),
+                },
+                dst: Endpoint::Remote {
+                    location: rp("gd", "b"),
+                },
             },
             "g",
         )
@@ -217,9 +253,18 @@ async fn cancellation_stops_the_job() {
 async fn stale_instance_handle_fails_without_contacting_rclone() {
     let mock = MockRc::start().await;
     let c = client(&mock, 2);
-    let stale = RcJobHandle { instance: 1, jobid: 5 };
-    assert!(matches!(c.job_status(stale).await, Err(AppError::RcTerminated(_))));
-    assert!(matches!(c.stop_job(stale).await, Err(AppError::RcTerminated(_))));
+    let stale = RcJobHandle {
+        instance: 1,
+        jobid: 5,
+    };
+    assert!(matches!(
+        c.job_status(stale).await,
+        Err(AppError::RcTerminated(_))
+    ));
+    assert!(matches!(
+        c.stop_job(stale).await,
+        Err(AppError::RcTerminated(_))
+    ));
     assert!(mock.requests_to("job/status").is_empty());
     assert!(mock.requests_to("job/stop").is_empty());
 }
@@ -240,7 +285,10 @@ async fn connection_closed_mid_request_is_not_success() {
     mock.on("operations/mkdir", Reply::Close);
     let err = client(&mock, 1).mkdir(&rp("gd", "x")).await.unwrap_err();
     assert!(
-        matches!(err, AppError::RcTerminated(_) | AppError::RemoteUnavailable(_)),
+        matches!(
+            err,
+            AppError::RcTerminated(_) | AppError::RemoteUnavailable(_)
+        ),
         "{err:?}"
     );
 }
@@ -255,13 +303,34 @@ async fn error_for(status: u16, message: &str) -> AppError {
 
 #[tokio::test]
 async fn http_and_message_errors_map_to_app_errors() {
-    assert!(matches!(error_for(403, "googleapi: Error 403: forbidden").await, AppError::PermissionDenied(_)));
-    assert!(matches!(error_for(429, "rateLimitExceeded").await, AppError::RateLimited { .. }));
-    assert!(matches!(error_for(500, "Too Many Requests").await, AppError::RateLimited { .. }));
-    assert!(matches!(error_for(404, "directory not found").await, AppError::NotFound(_)));
-    assert!(matches!(error_for(500, "object not found").await, AppError::NotFound(_)));
-    assert!(matches!(error_for(500, "can't purge - not supported").await, AppError::Unsupported(_)));
-    assert!(matches!(error_for(500, "something odd").await, AppError::Rclone { status: 500, .. }));
+    assert!(matches!(
+        error_for(403, "googleapi: Error 403: forbidden").await,
+        AppError::PermissionDenied(_)
+    ));
+    assert!(matches!(
+        error_for(429, "rateLimitExceeded").await,
+        AppError::RateLimited { .. }
+    ));
+    assert!(matches!(
+        error_for(500, "Too Many Requests").await,
+        AppError::RateLimited { .. }
+    ));
+    assert!(matches!(
+        error_for(404, "directory not found").await,
+        AppError::NotFound(_)
+    ));
+    assert!(matches!(
+        error_for(500, "object not found").await,
+        AppError::NotFound(_)
+    ));
+    assert!(matches!(
+        error_for(500, "can't purge - not supported").await,
+        AppError::Unsupported(_)
+    ));
+    assert!(matches!(
+        error_for(500, "something odd").await,
+        AppError::Rclone { status: 500, .. }
+    ));
 }
 
 #[tokio::test]
@@ -285,7 +354,10 @@ async fn list_remotes_fails_cleanly_if_config_get_fails_midway() {
     // Either an error, or remotes with an unknown (None) type for the failed
     // one; it must never invent a type.
     if let Ok(list) = res {
-        assert_eq!(list.iter().filter(|r| r.name == "a").next().unwrap().backend_type, None);
+        assert_eq!(
+            list.iter().find(|r| r.name == "a").unwrap().backend_type,
+            None
+        );
     }
 }
 
@@ -300,7 +372,11 @@ async fn credentials_never_appear_in_error_text() {
     mock.on("operations/mkdir", Reply::RcError(500, msg));
     let c = client(&mock, 1);
     let err = c.mkdir(&rp("gd", "x")).await.unwrap_err();
-    for text in [format!("{err}"), format!("{err:?}"), format!("{:?}", err.to_dto())] {
+    for text in [
+        format!("{err}"),
+        format!("{err:?}"),
+        format!("{:?}", err.to_dto()),
+    ] {
         assert!(!text.contains(mock.pass()), "{text}");
         assert!(!text.contains(mock.user()) || !text.contains('@'), "{text}");
     }
