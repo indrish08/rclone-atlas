@@ -38,6 +38,13 @@ Legend: **contract** = signatures only (stubs return not-implemented);
   `cargo fmt --check`, workspace clippy `-D warnings`, `cargo test --workspace` (atlas-core 148
   unit + 46 integration incl. 4 real-rclone; shell 8), eslint, `tsc -b`, vitest 163/163,
   `vite build` — all pass. CI workflow never run. Desktop GUI never launched.
+* 2026-12-10, Linux GUI smoke (Xvfb 1280x800, temp HOME/XDG/RCLONE_CONFIG with a temp alias remote):
+  the window was blank because `freezePrototype: true` made recharts/redux-toolkit throw
+  `Cannot assign to read only property 'toString'` at startup (reproduced in Chromium with frozen
+  prototypes); set to `false`. After the fix the shell renders and lists the remote
+  (`docs/screenshots/linux-xvfb.png`). Headless runs used `WEBKIT_DISABLE_COMPOSITING_MODE=1
+  WEBKIT_DISABLE_DMABUF_RENDERER=1` (libEGL DRI3 warnings are harmless). Only the empty state was
+  exercised; Windows/macOS and real providers unverified.
 
 ## Open items
 

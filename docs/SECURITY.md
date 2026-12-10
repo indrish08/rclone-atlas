@@ -67,7 +67,9 @@ supplied by the user.
   `core:default`, `dialog:allow-open|ask|message`.
 * CSP: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
   connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none';
-  frame-ancestors 'none'; form-action 'none'`, `freezePrototype: true`. No
+  frame-ancestors 'none'; form-action 'none'`, `freezePrototype: false` (true
+  breaks recharts/redux-toolkit at startup: `Cannot assign to read only property
+  'toString'` leaves a blank window). No
   remote origins are allowed, so the webview cannot reach the RC port.
 * Commands re-validate everything: `RemotePath::validated()` (rejects `.`/`..`,
   control chars, bad remote names), `validate_component` for names. Remote paths
