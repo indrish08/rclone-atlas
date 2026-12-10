@@ -5,9 +5,9 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 const menuSurface =
-  'z-50 min-w-44 overflow-hidden rounded-md border border-glass-border bg-popover p-1 text-popover-foreground shadow-lg backdrop-blur-xl'
+  'z-50 min-w-44 overflow-hidden rounded-md border border-glass-border bg-popover p-1 text-popover-foreground shadow-lg backdrop-blur-2xl'
 const itemBase =
-  'relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0'
+  'relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-selection data-[highlighted]:text-selection-foreground [&_svg]:size-4 [&_svg]:shrink-0'
 
 export const ContextMenu = Primitive.Root
 export const ContextMenuTrigger = Primitive.Trigger
@@ -52,7 +52,10 @@ export function ContextMenuCheckboxItem({
   )
 }
 
-export function ContextMenuSeparator({ className, ...props }: React.ComponentProps<typeof Primitive.Separator>) {
+export function ContextMenuSeparator({
+  className,
+  ...props
+}: React.ComponentProps<typeof Primitive.Separator>) {
   return <Primitive.Separator className={cn('-mx-1 my-1 h-px bg-border', className)} {...props} />
 }
 
@@ -64,7 +67,11 @@ export function ContextMenuShortcut({ className, ...props }: React.ComponentProp
   return <span className={cn('ml-auto text-xs tracking-wide opacity-60', className)} {...props} />
 }
 
-export function ContextMenuSubTrigger({ className, children, ...props }: React.ComponentProps<typeof Primitive.SubTrigger>) {
+export function ContextMenuSubTrigger({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof Primitive.SubTrigger>) {
   return (
     <Primitive.SubTrigger className={cn(itemBase, 'data-[state=open]:bg-muted', className)} {...props}>
       {children}
@@ -73,7 +80,10 @@ export function ContextMenuSubTrigger({ className, children, ...props }: React.C
   )
 }
 
-export function ContextMenuSubContent({ className, ...props }: React.ComponentProps<typeof Primitive.SubContent>) {
+export function ContextMenuSubContent({
+  className,
+  ...props
+}: React.ComponentProps<typeof Primitive.SubContent>) {
   return (
     <Primitive.Portal>
       <Primitive.SubContent className={cn(menuSurface, className)} {...props} />
