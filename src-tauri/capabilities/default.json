@@ -3,10 +3,5 @@
   "identifier": "default",
   "description": "Minimal permissions for the main window. All rclone, database and filesystem access goes through typed app commands.",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "dialog:allow-open",
-    "dialog:allow-ask",
-    "dialog:allow-message"
-  ]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-ask", "dialog:allow-message"]
 }
