@@ -144,6 +144,32 @@ fn is_unavailable(e: &AppError) -> bool {
     )
 }
 
+/// Remotes known to the database with their stored status, without asking
+/// rclone (so no capabilities). Used to refresh the sidebar when a directory
+/// listing changes a remote's health.
+pub async fn stored_remotes(pool: &SqlitePool) -> AppResult<Vec<Remote>> {
+    let rows = db::remote_rows(pool).await?;
+    let cached: HashSet<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT remote_id FROM directories WHERE last_success_at IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(rows
+        .iter()
+        .map(|r| Remote {
+            name: r.name.clone(),
+            backend_type: r.backend_type.clone(),
+            status: status_of(&r.availability),
+            last_success_at: r.last_success_at,
+            last_error: error_of(r),
+            has_cache: cached.contains(&r.id),
+            capabilities: None,
+        })
+        .collect())
+}
+
 fn status_of(availability: &str) -> RemoteStatus {
     match availability {
         "online" => RemoteStatus::Online,

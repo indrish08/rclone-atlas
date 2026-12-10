@@ -140,3 +140,81 @@ async fn shutdown_is_idempotent() {
     st.shutdown().await;
     st.shutdown().await;
 }
+
+#[tokio::test]
+async fn setup_recovery_lists_remotes_and_inits_transfers_once() {
+    use atlas_core::events::AppEvent;
+    use atlas_core::models::{SetupPhase, SetupStatus};
+
+    let pool = open_in_memory().await.unwrap();
+    let prefs = PrefsService::load(pool.clone()).await.unwrap();
+    let events = Arc::new(RecordingEventSink::default());
+    let sync = crate::state::SetupSync::new(events.clone());
+    let rclone = RcloneManager::new(RcloneSettings::default(), sync.clone());
+    let fake = Arc::new(FakeRclone::new());
+    fake.add_remote("gd");
+    let api: Arc<dyn RcloneApi> = fake;
+    let st = AppState::wire(
+        rclone,
+        api,
+        pool.clone(),
+        prefs,
+        sync,
+        Arc::new(NoopOpener),
+        PathBuf::from("atlas-test-open"),
+    );
+    let status = |phase| SetupStatus {
+        phase,
+        rclone: None,
+        config_path: None,
+        custom_executable: None,
+        custom_config_path: None,
+        error: None,
+    };
+    let stale = |id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO transfers (id, kind, source, destination, request_json, state, created_at) \
+                 VALUES (?, 'copy', 's', 'd', '{}', 'queued', 1)",
+            )
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let state_of = |id: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT state FROM transfers WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let remote_updates = || {
+        events
+            .take()
+            .into_iter()
+            .filter(|e| matches!(e, AppEvent::RemotesUpdated(_)))
+            .count()
+    };
+
+    // Launched while rclone is missing: nothing listed, transfers initialised.
+    stale("t1").await;
+    st.after_status(&status(SetupPhase::RcloneMissing)).await;
+    assert_eq!(remote_updates(), 0);
+    assert_eq!(state_of("t1").await, "interrupted");
+
+    // rclone becomes Ready later: remotes listed, transfers not re-initialised.
+    stale("t2").await;
+    st.after_status(&status(SetupPhase::Ready)).await;
+    assert_eq!(remote_updates(), 1);
+    assert_eq!(state_of("t2").await, "queued");
+
+    // Every further Ready lists again.
+    st.after_status(&status(SetupPhase::Ready)).await;
+    assert_eq!(remote_updates(), 1);
+}

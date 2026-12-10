@@ -52,6 +52,8 @@ pub struct AppState {
     /// rclone path does not lock the user out again.
     config_password: Mutex<Option<String>>,
     shutting_down: AtomicBool,
+    /// Set once the one-time post-setup work has run.
+    init_done: AtomicBool,
 }
 
 impl Deref for AppState {
@@ -107,6 +109,7 @@ impl AppState {
             services,
             config_password: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
+            init_done: AtomicBool::new(false),
         })
     }
 
@@ -116,19 +119,30 @@ impl AppState {
         s
     }
 
-    /// Non-blocking startup work; see the task brief for the order. No
-    /// directory refreshes or recursive scans happen here.
+    /// Non-blocking startup work. No directory refreshes or recursive scans
+    /// happen here.
     pub async fn startup(&self) {
-        let prefs = self.prefs.get();
         let status = self.rclone.start().await;
         self.remotes_sync(&status);
+        self.after_status(&status).await;
+    }
+
+    /// Work that follows a (re)configuration of rclone. When rclone is Ready
+    /// the remotes are listed every time (emitting `remotes:updated`); the
+    /// one-time parts (transfer init, temp cleanup) run exactly once per
+    /// process, whether or not rclone was ready at that point.
+    pub async fn after_status(&self, status: &SetupStatus) {
         if status.phase == SetupPhase::Ready {
             if let Err(e) = self.remotes.list().await {
-                tracing::warn!(error = %redact(&e.to_string()), "initial remote list failed");
+                tracing::warn!(error = %redact(&e.to_string()), "remote list failed");
             }
         } else {
-            tracing::info!(phase = ?status.phase, "rclone is not ready at startup");
+            tracing::info!(phase = ?status.phase, "rclone is not ready");
         }
+        if self.init_done.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let prefs = self.prefs.get();
         if let Err(e) = self.transfers.init().await {
             tracing::warn!(error = %redact(&e.to_string()), "transfer manager init failed");
         }
@@ -144,6 +158,7 @@ impl AppState {
         let prefs = self.prefs.get();
         let status = self.rclone.reconfigure(self.settings(&prefs)).await;
         self.remotes_sync(&status);
+        self.after_status(&status).await;
         status
     }
 

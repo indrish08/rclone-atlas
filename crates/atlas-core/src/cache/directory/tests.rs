@@ -150,7 +150,7 @@ async fn first_open_fetches_persists_and_emits() {
     assert!(e.svc.has_cache("gd").await.unwrap());
     assert!(!e.svc.has_cache("other").await.unwrap());
     assert!(
-        matches!(e.events.take().as_slice(), [AppEvent::DirectoryListing(x)] if x.entries.len() == 2)
+        matches!(e.events.take().as_slice(), [AppEvent::RemotesUpdated(_), AppEvent::DirectoryListing(x)] if x.entries.len() == 2)
     );
     // Second open is served from the cache with no rclone traffic.
     let l = e.svc.get_directory(loc(""), false).await.unwrap();
@@ -296,6 +296,49 @@ async fn failed_refresh_preserves_snapshot_and_reports_state() {
     let l = e.svc.get_directory(loc(""), false).await.unwrap();
     assert_eq!((l.state, l.generation), (CacheState::Fresh, 2));
     assert!(l.error.is_none());
+}
+
+fn remote_updates(evs: &[AppEvent]) -> Vec<&Vec<Remote>> {
+    evs.iter()
+        .filter_map(|ev| match ev {
+            AppEvent::RemotesUpdated(r) => Some(r),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn remote_status_change_emits_remotes_updated_only_on_change() {
+    let e = env(CacheTtl::Manual).await;
+    e.fake.add_file("gd", "a", 1);
+    // First success: unknown -> online.
+    e.svc.get_directory(loc(""), false).await.unwrap();
+    let evs = e.events.take();
+    let ups = remote_updates(&evs);
+    assert_eq!(ups.len(), 1);
+    assert_eq!(ups[0][0].status, RemoteStatus::Online);
+    // Another successful refresh: no change, no event.
+    e.svc.get_directory(loc(""), true).await.unwrap();
+    e.svc.wait_idle().await;
+    assert!(remote_updates(&e.events.take()).is_empty());
+    // online -> error.
+    e.fake
+        .fail_list(&loc(""), Some(AppError::AuthFailed("expired".into())));
+    e.svc.get_directory(loc(""), true).await.unwrap();
+    e.svc.wait_idle().await;
+    let evs = e.events.take();
+    let ups = remote_updates(&evs);
+    assert_eq!(ups.len(), 1);
+    assert_eq!(ups[0][0].status, RemoteStatus::Error);
+    assert!(ups[0][0].last_error.is_some());
+    // error -> online.
+    e.fake.fail_list(&loc(""), None);
+    e.svc.get_directory(loc(""), true).await.unwrap();
+    e.svc.wait_idle().await;
+    let evs = e.events.take();
+    let ups = remote_updates(&evs);
+    assert_eq!(ups.len(), 1);
+    assert_eq!(ups[0][0].status, RemoteStatus::Online);
 }
 
 #[tokio::test]

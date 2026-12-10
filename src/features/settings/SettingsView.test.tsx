@@ -135,6 +135,13 @@ describe('SettingsView', () => {
     await waitFor(() => expect(m.setPreferences).toHaveBeenCalledWith({ ...prefs, tempDir: '/mnt/scratch' }))
   })
 
+  it('hints that temp folder and limit apply after restart', async () => {
+    useUiStore.setState({ settingsSection: 'transfers' })
+    renderWithProviders(<SettingsView />)
+    await screen.findByLabelText('Simultaneous transfers')
+    expect(screen.getAllByText(/Applies after restart/)).toHaveLength(2)
+  })
+
   it('embeds CacheSettings and shows rclone status', async () => {
     const user = userEvent.setup()
     useUiStore.setState({ settingsSection: 'cache' })
@@ -143,6 +150,7 @@ describe('SettingsView', () => {
     await user.click(screen.getByRole('button', { name: 'rclone' }))
     expect(await screen.findByText('v1.60.1')).toBeInTheDocument()
     expect(screen.getByText('/usr/bin/rclone')).toBeInTheDocument()
+    expect(screen.getByText('Running')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(m.retrySetup).toHaveBeenCalled()
   })

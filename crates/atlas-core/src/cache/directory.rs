@@ -553,6 +553,30 @@ impl Inner {
         }
     }
 
+    /// Record a remote access and emit `remotes:updated` when its stored
+    /// status actually changed (first success, ok <-> error).
+    async fn record_access(&self, remote: &str, ok: bool, error: Option<&str>) {
+        let before = match db::remote_rows(&self.pool).await {
+            Ok(rows) => rows.into_iter().find(|r| r.name == remote),
+            Err(_) => None,
+        };
+        if let Err(e) = db::record_remote_access(&self.pool, remote, now_ms(), ok, error).await {
+            tracing::warn!("recording remote access failed: {e}");
+            return;
+        }
+        let new_state = if ok { "online" } else { "error" };
+        let changed = match &before {
+            None => true,
+            Some(r) => r.availability != new_state || (!ok && r.last_error.as_deref() != error),
+        };
+        if changed {
+            match crate::rclone::stored_remotes(&self.pool).await {
+                Ok(list) => self.events.emit(AppEvent::RemotesUpdated(list)),
+                Err(e) => tracing::warn!("building remote list failed: {e}"),
+            }
+        }
+    }
+
     async fn after_commit(&self, loc: &RemotePath, res: CommitResult) -> AppResult<()> {
         let CommitResult::Committed {
             generation,
@@ -562,11 +586,7 @@ impl Inner {
         else {
             return Ok(()); // a newer snapshot already exists
         };
-        if let Err(e) =
-            db::record_remote_access(&self.pool, &loc.remote, now_ms(), true, None).await
-        {
-            tracing::warn!("recording remote access failed: {e}");
-        }
+        self.record_access(&loc.remote, true, None).await;
         if changed || !had_snapshot {
             match store::read_snapshot(&self.pool, loc).await {
                 Ok(Some(snap)) => self.events.emit(AppEvent::DirectoryListing(listing(
@@ -602,12 +622,7 @@ impl Inner {
             }
         }
         if affects_remote_health(&err) {
-            if let Err(e) =
-                db::record_remote_access(&self.pool, &loc.remote, now_ms(), false, Some(&summary))
-                    .await
-            {
-                tracing::warn!("recording remote access failed: {e}");
-            }
+            self.record_access(&loc.remote, false, Some(&summary)).await;
         }
         if let Ok(Some(row)) = store::dir_row(&self.pool, loc).await {
             if row.has_snapshot() {

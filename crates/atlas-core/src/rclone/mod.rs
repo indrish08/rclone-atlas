@@ -15,4 +15,4 @@ mod integration_tests;
 pub use api::*;
 pub use client::RcClient;
 pub use manager::{RcloneManager, RcloneSettings};
-pub use remotes::RemoteService;
+pub use remotes::{stored_remotes, RemoteService};
