@@ -287,25 +287,31 @@ pub async fn commit_snapshot(
         });
     }
 
+    // Globally monotonic, so it also survives the row having been dropped.
     let generation: i64 = sqlx::query_scalar(
+        "UPDATE generation_counter SET value = value + 1 WHERE id = 1 RETURNING value",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
         "INSERT INTO directories \
             (remote_id, path, last_success_at, last_attempt_at, generation, entry_count, \
              refresh_status, error_summary, error_kind, invalidated) \
-         VALUES (?, ?, ?, ?, 1, ?, 'ok', NULL, NULL, 0) \
+         VALUES (?, ?, ?, ?, ?, ?, 'ok', NULL, NULL, 0) \
          ON CONFLICT(remote_id, path) DO UPDATE SET \
             last_success_at = excluded.last_success_at, \
             last_attempt_at = excluded.last_attempt_at, \
-            generation = directories.generation + 1, \
+            generation = excluded.generation, \
             entry_count = excluded.entry_count, \
-            refresh_status = 'ok', error_summary = NULL, error_kind = NULL, invalidated = 0 \
-         RETURNING generation",
+            refresh_status = 'ok', error_summary = NULL, error_kind = NULL, invalidated = 0",
     )
     .bind(rid)
     .bind(&loc.path)
     .bind(now)
     .bind(now)
+    .bind(generation)
     .bind(unique.len() as i64)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
 
     // Remove vanished entries and the cached subtrees of vanished (or

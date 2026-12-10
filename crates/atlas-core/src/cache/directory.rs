@@ -377,7 +377,15 @@ impl Inner {
     ) -> AppResult<DirectoryListing> {
         let Some(snap) = store::read_snapshot(&self.pool, &location).await? else {
             // Not indexed: foreground fetch, no queueing behind background work.
-            wait_outcome(self.start_or_join(location.clone(), true)).await?;
+            // A joined refresh may have been cancelled by a cache clear that
+            // preceded this request; start a fresh one so the caller gets a listing.
+            let mut attempts = 0;
+            loop {
+                match wait_outcome(self.start_or_join(location.clone(), true)).await {
+                    Err(AppError::Cancelled) if attempts < 3 => attempts += 1,
+                    other => break other?,
+                }
+            }
             let snap = store::read_snapshot(&self.pool, &location)
                 .await?
                 .ok_or_else(|| AppError::Internal("listing vanished after refresh".into()))?;
@@ -417,7 +425,7 @@ impl Inner {
                 } else {
                     Some(worker.sem.clone().acquire_owned().await)
                 };
-                worker.do_refresh(&key, id).await
+                worker.do_refresh(&key, id, foreground).await
             });
             let res = match handle.await {
                 Ok(r) => r,
@@ -466,7 +474,12 @@ impl Inner {
         }
     }
 
-    async fn do_refresh(self: &Arc<Self>, loc: &RemotePath, id: u64) -> AppResult<()> {
+    async fn do_refresh(
+        self: &Arc<Self>,
+        loc: &RemotePath,
+        id: u64,
+        foreground: bool,
+    ) -> AppResult<()> {
         self.announce_refreshing(loc).await;
         for _ in 0..MAX_ROUNDS {
             let start = self.epochs.lock().await.counter;
@@ -494,11 +507,32 @@ impl Inner {
             drop(ep);
             return self.after_commit(loc, res?).await;
         }
+        // Mutations kept landing (e.g. a bulk upload into this folder). Nothing
+        // was committed and the directory stays invalidated, so hand over to a
+        // fresh refresh once this one is out of the registry.
         let mut ep = self.epochs.lock().await;
         self.finish(&mut ep, loc, id);
-        Err(AppError::Internal(
-            "directory kept changing during refresh".into(),
-        ))
+        drop(ep);
+        if let Ok(Some(row)) = store::dir_row(&self.pool, loc).await {
+            if row.has_snapshot() {
+                // Terminal status for this attempt: the snapshot is outdated.
+                self.events.emit(AppEvent::DirectoryStatus(DirectoryStatus {
+                    location: loc.clone(),
+                    state: CacheState::Stale,
+                    last_refreshed_at: row.last_success_at,
+                    generation: row.generation,
+                    error: None,
+                }));
+            }
+        }
+        let next = self.start_or_join(loc.clone(), foreground);
+        if foreground {
+            // Foreground callers need the listing; the follow-up is itself
+            // foreground, so waiting here cannot starve on the semaphore.
+            wait_outcome(next).await
+        } else {
+            Ok(())
+        }
     }
 
     async fn fetch(&self, loc: &RemotePath) -> AppResult<Vec<FileEntry>> {

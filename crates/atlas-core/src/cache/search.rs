@@ -293,7 +293,11 @@ impl SearchService {
                         }));
                 }
                 Err(e) => {
-                    tracing::debug!("live search skipped {}: {e}", dir.display());
+                    tracing::debug!(
+                        "live search skipped {}: {}",
+                        dir.display(),
+                        crate::redact::redact(&e.to_string())
+                    );
                     first_error.get_or_insert(e);
                 }
             }
@@ -547,7 +551,10 @@ mod tests {
     async fn index_follows_replaced_and_removed_entries() {
         let s = setup().await;
         let docs = RemotePath::new("gd", "My_Docs").unwrap();
-        commit_snapshot(&s.pool, &docs, &[file("My_Docs", "fresh.txt", 1)], 1, 900)
+        let gen = super::super::store::generation(&s.pool, &docs)
+            .await
+            .unwrap();
+        commit_snapshot(&s.pool, &docs, &[file("My_Docs", "fresh.txt", 1)], gen, 900)
             .await
             .unwrap();
         assert!(s.search_cached(q("report_old")).await.unwrap().is_empty());

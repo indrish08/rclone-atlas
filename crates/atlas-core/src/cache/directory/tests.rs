@@ -456,17 +456,16 @@ async fn mutation_during_inflight_refresh_discards_stale_result() {
 }
 
 #[tokio::test]
-async fn clear_during_inflight_refresh_does_not_repopulate() {
+async fn clear_during_inflight_background_refresh_does_not_repopulate() {
     let e = env_with(CacheTtl::Manual, 100, fast_cfg()).await;
     e.fake.add_file("gd", "a", 1);
-    let svc = e.svc.clone();
-    let t = tokio::spawn(async move { svc.get_directory(loc(""), false).await });
+    e.svc.refresh(loc(""));
     tokio::time::sleep(Duration::from_millis(30)).await;
     e.svc
         .clear(CacheClearScope::All { confirmed: true })
         .await
         .unwrap();
-    assert_eq!(t.await.unwrap().unwrap_err(), AppError::Cancelled);
+    e.svc.wait_idle().await;
     assert!(store::read_snapshot(&e.pool, &loc(""))
         .await
         .unwrap()
@@ -727,4 +726,89 @@ fn decide_covers_ttl_matrix() {
         CacheState::RefreshFailed
     );
     assert!(d(CacheTtl::Always, &row(0, false, false, None), false).refresh);
+}
+
+#[tokio::test]
+async fn two_mutations_during_one_refresh_still_converge() {
+    let e = env_with(CacheTtl::Manual, 150, fast_cfg()).await;
+    e.fake.add_file("gd", "x", 1);
+    e.svc.get_directory(loc(""), false).await.unwrap();
+    e.events.take();
+    e.svc.refresh(loc(""));
+    // M1 lands during round 1 (listing 150 ms), M2 during the re-fetch.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    e.fake.add_file("gd", "n1", 1);
+    e.svc
+        .apply_mutation(Mutation::Created {
+            location: loc("n1"),
+            is_dir: false,
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(180)).await;
+    e.fake.add_file("gd", "n2", 1);
+    e.svc
+        .apply_mutation(Mutation::Created {
+            location: loc("n2"),
+            is_dir: false,
+        })
+        .await;
+    e.svc.wait_idle().await;
+    let l = e.svc.get_directory(loc(""), false).await.unwrap();
+    assert_eq!(names(&l), ["n1", "n2", "x"]);
+    assert_eq!(
+        l.state,
+        CacheState::Fresh,
+        "no refresh lost, dir not left invalidated"
+    );
+    // The UI always gets a terminal event after the last Refreshing one.
+    let evs = e.events.take();
+    assert!(matches!(
+        evs.last().unwrap(),
+        AppEvent::DirectoryListing(x) if x.entries.len() == 3 && x.state == CacheState::Fresh
+    ));
+}
+
+#[tokio::test]
+async fn generation_is_monotonic_across_clear_and_reopen() {
+    let e = env(CacheTtl::Manual).await;
+    e.fake.add_file("gd", "a", 1);
+    e.svc.get_directory(loc(""), false).await.unwrap();
+    let g1 = e.svc.get_directory(loc(""), true).await.unwrap().generation;
+    e.svc.wait_idle().await;
+    let g2 = e
+        .svc
+        .get_directory(loc(""), false)
+        .await
+        .unwrap()
+        .generation;
+    assert!(g2 > g1);
+    e.svc
+        .clear(CacheClearScope::All { confirmed: true })
+        .await
+        .unwrap();
+    let g3 = e
+        .svc
+        .get_directory(loc(""), false)
+        .await
+        .unwrap()
+        .generation;
+    assert!(g3 > g2, "{g3} must exceed {g2} after clear + reopen");
+}
+
+#[tokio::test]
+async fn foreground_caller_cancelled_by_clear_gets_a_listing() {
+    let e = env_with(CacheTtl::Manual, 100, fast_cfg()).await;
+    e.fake.add_file("gd", "a", 1);
+    let svc = e.svc.clone();
+    let first = tokio::spawn(async move { svc.get_directory(loc(""), false).await });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    e.svc
+        .clear(CacheClearScope::All { confirmed: true })
+        .await
+        .unwrap();
+    // Reopening right after the clear joins the cancelled refresh, then
+    // transparently starts a fresh one.
+    let l = e.svc.get_directory(loc(""), false).await.unwrap();
+    assert_eq!(names(&l), ["a"]);
+    assert_eq!(names(&first.await.unwrap().unwrap()), ["a"]);
 }
