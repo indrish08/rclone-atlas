@@ -1,0 +1,27 @@
+[package]
+name = "atlas-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Tauri-independent core services for Rclone Atlas"
+license = "MIT"
+
+[dependencies]
+async-trait = "0.1.92"
+base64 = "0.23.1"
+rand = "0.9.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+thiserror = "2.0.21"
+tokio = { version = "1.53.3", features = ["full"] }
+tracing = "0.1.44"
+uuid = { version = "1.20.0", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[features]
+# Exposes `atlas_core::testing` (FakeRclone) to integration tests and the app crate's tests.
+testing = []

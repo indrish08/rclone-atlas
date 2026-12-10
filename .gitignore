@@ -1,0 +1,17 @@
+# Rust
+/target
+src-tauri/target
+src-tauri/gen/schemas
+
+# Node
+node_modules
+dist
+coverage
+*.tsbuildinfo
+
+# Local / tooling
+.superpowers/
+.DS_Store
+*.log
+.env
+.env.*
