@@ -1642,3 +1642,84 @@ async fn delete_handles_nested_selection_once() {
         }]
     );
 }
+
+// ---------------------------------------------------------------------
+// Review fixes: clear/persist race, atomic reservation, cancel display
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn clear_finished_persists_unwritten_final_state() {
+    let h = harness(1).await;
+    h.fake.hold_jobs.store(true, Ordering::SeqCst);
+    h.fake.add_file("r", "a.txt", 1);
+    h.fake.add_dir("r", "d");
+    let jobs = h
+        .mgr
+        .enqueue(copy_req(&["a.txt"], "d", ConflictPolicy::Error))
+        .await
+        .unwrap();
+    // Finished in memory, final row not written yet (the race window).
+    h.mgr.force_terminal_unpersisted(&jobs[0].id);
+    h.mgr.clear_finished().await.unwrap();
+    assert!(h.mgr.list().is_empty());
+    let hist = h.mgr.history(10).await.unwrap();
+    assert_eq!(hist.len(), 1);
+    assert_eq!(hist[0].state, TransferState::Completed);
+}
+
+#[tokio::test]
+async fn concurrent_enqueues_to_one_destination_conflict() {
+    let h = harness(1).await;
+    h.fake.hold_jobs.store(true, Ordering::SeqCst);
+    h.fake.add_file("r", "a.txt", 1);
+    h.fake.add_dir("r", "d");
+    let (a, b) = tokio::join!(
+        h.mgr
+            .enqueue(copy_req(&["a.txt"], "d", ConflictPolicy::Error)),
+        h.mgr
+            .enqueue(copy_req(&["a.txt"], "d", ConflictPolicy::Error)),
+    );
+    let all: Vec<TransferJob> = [a.unwrap(), b.unwrap()].concat();
+    assert_eq!(all.len(), 2);
+    let failed: Vec<_> = all
+        .iter()
+        .filter(|j| j.state == TransferState::Failed)
+        .collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(err_kind(failed[0]), ErrorKind::Conflict);
+    assert_eq!(
+        all.iter()
+            .filter(|j| j.state != TransferState::Failed)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn cancelled_job_keeps_last_real_stats() {
+    let h = harness_with(1, Duration::from_millis(100), 1 << 30).await;
+    h.fake.hold_jobs.store(true, Ordering::SeqCst);
+    h.fake.add_file("r", "a.txt", 1000);
+    h.fake.add_dir("r", "d");
+    let stats = |bytes| RcGroupStats {
+        bytes,
+        total_bytes: Some(1000),
+        speed: 10.0,
+        elapsed_secs: 2.0,
+        ..Default::default()
+    };
+    *h.api.stats.lock().unwrap() = Some(stats(400));
+    let jobs = h
+        .mgr
+        .enqueue(copy_req(&["a.txt"], "d", ConflictPolicy::Error))
+        .await
+        .unwrap();
+    let id = jobs[0].id.clone();
+    wait_for("progress", || h.job(&id).bytes == 400).await;
+    h.mgr.cancel(&id).await.unwrap();
+    *h.api.stats.lock().unwrap() = Some(stats(1000));
+    h.wait_state(&id, TransferState::Cancelled).await;
+    let j = h.job(&id);
+    assert_eq!(j.bytes, 400);
+    assert_eq!(j.total_bytes, Some(1000));
+}

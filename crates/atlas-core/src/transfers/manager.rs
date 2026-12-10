@@ -94,6 +94,9 @@ pub struct TransferManager {
     wake: Notify,
     /// Serialises database writes so an older snapshot never lands last.
     persist_lock: tokio::sync::Mutex<()>,
+    /// Held across conflict check, reservation and registration of a job so
+    /// concurrent enqueues cannot both claim one destination.
+    enqueue_lock: tokio::sync::Mutex<()>,
 }
 
 impl TransferManager {
@@ -109,6 +112,7 @@ impl TransferManager {
             inner: Mutex::new(Inner::default()),
             wake: Notify::new(),
             persist_lock: tokio::sync::Mutex::new(()),
+            enqueue_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -226,9 +230,21 @@ impl TransferManager {
             };
             (stop, e.job.clone())
         };
-        self.publish(&job).await;
-        if job.state.is_terminal() {
-            self.after_terminal(&job);
+        // The job may have settled while we were not holding the lock; a
+        // stale Cancelling event must not follow a terminal one.
+        let still_current = self
+            .inner
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|e| e.job.id == id)
+            .is_some_and(|e| e.job.state == job.state);
+        if still_current {
+            self.publish(&job).await;
+            if job.state.is_terminal() {
+                self.after_terminal(&job);
+            }
         }
         if let Some(h) = stop {
             if let Err(e) = self.deps.api.stop_job(h).await {
@@ -298,11 +314,28 @@ impl TransferManager {
 
     /// Remove finished jobs from the in-memory list (history rows stay).
     pub async fn clear_finished(&self) -> AppResult<()> {
+        // Same lock as `persist`: a job that finished but has not been
+        // written yet is written here before it leaves the list, so its
+        // final state is never lost.
+        let _g = self.persist_lock.lock().await;
+        let finished: Vec<TransferJob> = self
+            .inner
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .filter(|e| e.job.state.is_terminal())
+            .map(|e| e.job.clone())
+            .collect();
+        for job in &finished {
+            self.write_row(job).await;
+        }
+        let ids: HashSet<&str> = finished.iter().map(|j| j.id.as_str()).collect();
         self.inner
             .lock()
             .unwrap()
             .jobs
-            .retain(|e| !e.job.state.is_terminal());
+            .retain(|e| !ids.contains(e.job.id.as_str()));
         Ok(())
     }
 
@@ -650,6 +683,8 @@ impl TransferManager {
         forced_name: Option<String>,
         reserved: &mut HashSet<Endpoint>,
     ) -> AppResult<(TransferJob, Option<AppError>)> {
+        let _enqueue = self.enqueue_lock.lock().await;
+        reserved.extend(self.reserved_destinations());
         let plan = self
             .plan_item(
                 &source,
@@ -764,6 +799,10 @@ impl TransferManager {
         else {
             return;
         };
+        self.write_row(&job).await;
+    }
+
+    async fn write_row(&self, job: &TransferJob) {
         let res = sqlx::query(
             "UPDATE transfers SET state = ?, bytes = ?, total_bytes = ?, error = ?, \
              started_at = ?, completed_at = ? WHERE id = ?",
@@ -1004,6 +1043,9 @@ impl TransferManager {
                 return;
             };
             e.poll_failures = 0;
+            if e.job.state == TransferState::Cancelling {
+                return;
+            }
             let before = e.job.clone();
             apply_stats(&mut e.job, stats, true);
             (e.job != before).then(|| e.job.clone())
@@ -1100,7 +1142,8 @@ impl TransferManager {
             if e.job.state.is_terminal() {
                 return;
             }
-            if let Some(stats) = stats {
+            // A cancelled job keeps its last real stats; never invent more.
+            if let Some(stats) = stats.filter(|_| state != TransferState::Cancelled) {
                 apply_stats(&mut e.job, stats, false);
             }
             finish_job(&mut e.job, state, error);
@@ -1152,6 +1195,14 @@ impl TransferManager {
             s
         };
         self.deps.events.emit(AppEvent::TransferStats(sample));
+    }
+
+    /// Test hook: finish a job in memory without persisting it.
+    #[cfg(test)]
+    pub(crate) fn force_terminal_unpersisted(&self, id: &str) {
+        let mut g = self.inner.lock().unwrap();
+        let e = g.jobs.iter_mut().find(|e| e.job.id == id).unwrap();
+        finish_job(&mut e.job, TransferState::Completed, None);
     }
 
     #[cfg(test)]

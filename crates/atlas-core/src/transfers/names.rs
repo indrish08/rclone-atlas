@@ -10,6 +10,19 @@ const RESERVED: &[&str] = &[
 /// Extensions of files that can run code (or silently trigger it) when
 /// opened with the OS handler. Opening these requires explicit confirmation.
 const DANGEROUS: &[&str] = &[
+    "chm",
+    "vb",
+    "wsc",
+    "xll",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "scpt",
+    "terminal",
+    "dmg",
+    "fileloc",
+    "inetloc",
     "exe",
     "msi",
     "bat",
