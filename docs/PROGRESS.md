@@ -78,3 +78,8 @@ Legend: **contract** = signatures only (stubs return not-implemented);
 * Translucent popovers/dialogs (`backdrop-blur`) are unreadable without a compositor (Xvfb);
   "Reduce transparency" fixes it.
 * Settings > rclone showed empty Status/Version and clipped values in a 1440x900 window (Xvfb).
+* 2026-12-14 GUI (same Xvfb setup): delete confirmation, conflict dialog (Skip/Keep Both/Replace),
+  live remote search (confirm dialog, "live" results) verified. SIGKILL of rcd: supervisor restarted
+  it within ~1 s and the next refresh succeeded. With rclone missing at launch the app shows the
+  "rclone was not found" setup screen; cached listings are not browsable until rclone is found
+  (ARCHITECTURE's offline browsing applies only once the shell is past setup).
