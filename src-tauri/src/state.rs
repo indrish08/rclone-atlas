@@ -55,6 +55,13 @@ pub struct AppState {
     shutdown_done: tokio::sync::Mutex<bool>,
     /// Set once the one-time post-setup work has run.
     init_done: AtomicBool,
+    sync: Arc<SetupSync>,
+}
+
+async fn list_remotes(remotes: &RemoteService) {
+    if let Err(e) = remotes.list().await {
+        tracing::warn!(error = %redact(&e.to_string()), "remote list failed");
+    }
 }
 
 impl Deref for AppState {
@@ -111,6 +118,7 @@ impl AppState {
             config_password: Mutex::new(None),
             shutdown_done: tokio::sync::Mutex::new(false),
             init_done: AtomicBool::new(false),
+            sync,
         })
     }
 
@@ -134,8 +142,10 @@ impl AppState {
     /// process, whether or not rclone was ready at that point.
     pub async fn after_status(&self, status: &SetupStatus) {
         if status.phase == SetupPhase::Ready {
-            if let Err(e) = self.remotes.list().await {
-                tracing::warn!(error = %redact(&e.to_string()), "remote list failed");
+            // Skipped when SetupSync already listed for this Ready transition
+            // (manager-driven restarts emit Ready before this runs).
+            if !self.sync.take_listed_credit().await {
+                list_remotes(&self.remotes).await;
             }
         } else {
             tracing::info!(phase = ?status.phase, "rclone is not ready");
@@ -263,6 +273,10 @@ pub struct SetupSync {
     inner: Arc<dyn EventSink>,
     remotes: OnceLock<Arc<RemoteService>>,
     last_ready: AtomicBool,
+    /// True when a listing triggered by entering Ready has completed and
+    /// `after_status` has not yet consumed it. The async mutex serialises the
+    /// listing task and `after_status`, so a manager-driven restart lists once.
+    listed: Arc<tokio::sync::Mutex<bool>>,
 }
 
 impl SetupSync {
@@ -271,7 +285,14 @@ impl SetupSync {
             inner,
             remotes: OnceLock::new(),
             last_ready: AtomicBool::new(false),
+            listed: Arc::new(tokio::sync::Mutex::new(false)),
         })
+    }
+
+    /// Consume the "already listed for this Ready" credit (waits for an
+    /// in-flight listing).
+    async fn take_listed_credit(&self) -> bool {
+        std::mem::take(&mut *self.listed.lock().await)
     }
 
     fn bind(&self, remotes: Arc<RemoteService>) {
@@ -285,6 +306,16 @@ impl SetupSync {
         // Clear on entering Ready (a restart passes through other phases).
         if ready && !self.last_ready.swap(true, Ordering::SeqCst) {
             r.clear_capabilities();
+            // The supervisor restarts rcd on its own after a crash; nobody
+            // else re-lists remotes then, so do it here.
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                let (listed, remotes) = (self.listed.clone(), r.clone());
+                handle.spawn(async move {
+                    let mut done = listed.lock().await;
+                    list_remotes(&remotes).await;
+                    *done = true;
+                });
+            }
         } else if !ready {
             self.last_ready.store(false, Ordering::SeqCst);
         }

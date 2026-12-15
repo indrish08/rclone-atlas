@@ -218,3 +218,66 @@ async fn setup_recovery_lists_remotes_and_inits_transfers_once() {
     st.after_status(&status(SetupPhase::Ready)).await;
     assert_eq!(remote_updates(), 1);
 }
+
+#[tokio::test]
+async fn supervisor_restart_to_ready_lists_remotes_again() {
+    use atlas_core::events::{AppEvent, EventSink};
+    use atlas_core::models::{SetupPhase, SetupStatus};
+
+    let pool = open_in_memory().await.unwrap();
+    let prefs = PrefsService::load(pool.clone()).await.unwrap();
+    let events = Arc::new(RecordingEventSink::default());
+    let sync = crate::state::SetupSync::new(events.clone());
+    let rclone = RcloneManager::new(RcloneSettings::default(), sync.clone());
+    let fake = Arc::new(FakeRclone::new());
+    fake.add_remote("gd");
+    let api: Arc<dyn RcloneApi> = fake;
+    let st = AppState::wire(
+        rclone,
+        api,
+        pool,
+        prefs,
+        sync.clone(),
+        Arc::new(NoopOpener),
+        PathBuf::from("atlas-test-open"),
+    );
+    let status = |phase| SetupStatus {
+        phase,
+        rclone: None,
+        config_path: None,
+        custom_executable: None,
+        custom_config_path: None,
+        error: None,
+    };
+    let wait_for = |want: usize| {
+        let events = events.clone();
+        async move {
+            let mut seen = 0;
+            for _ in 0..200 {
+                seen += events
+                    .take()
+                    .into_iter()
+                    .filter(|e| matches!(e, AppEvent::RemotesUpdated(_)))
+                    .count();
+                if seen >= want {
+                    return seen;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            seen
+        }
+    };
+
+    // Supervisor crash + restart: Starting then Ready, no after_status call.
+    sync.emit(AppEvent::SetupStatus(status(SetupPhase::Starting)));
+    sync.emit(AppEvent::SetupStatus(status(SetupPhase::Ready)));
+    assert_eq!(wait_for(1).await, 1);
+
+    // Manager-driven restart: Ready is emitted, then after_status runs. The
+    // remotes are listed once, not twice.
+    sync.emit(AppEvent::SetupStatus(status(SetupPhase::Starting)));
+    sync.emit(AppEvent::SetupStatus(status(SetupPhase::Ready)));
+    st.after_status(&status(SetupPhase::Ready)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(wait_for(1).await, 1);
+}
