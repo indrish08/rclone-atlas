@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
 
 use crate::error::{AppError, AppResult};
@@ -24,11 +25,10 @@ pub const TEMP_SUBDIR: &str = "rclone-atlas-temp";
 /// its direct children whose names are UUIDs (the per-open directories), so
 /// unrelated files in a user-chosen folder are never deleted.
 pub struct TempFiles {
-    /// The directory chosen by the user (or the default).
-    chosen: PathBuf,
-    /// The effective root: `chosen/rclone-atlas-temp`.
-    dir: PathBuf,
-    limit_bytes: u64,
+    /// The directory chosen by the user (or the default). Changeable at
+    /// runtime via [`TempFiles::set_dir`].
+    chosen: RwLock<PathBuf>,
+    limit_bytes: AtomicU64,
     /// Per-download directories whose transfer has not finished yet;
     /// `clear` leaves them alone.
     active: Mutex<HashSet<PathBuf>>,
@@ -37,19 +37,50 @@ pub struct TempFiles {
 impl TempFiles {
     pub fn new(dir: PathBuf, limit_bytes: u64) -> Arc<Self> {
         Arc::new(Self {
-            dir: dir.join(TEMP_SUBDIR),
-            chosen: dir,
-            limit_bytes,
+            chosen: RwLock::new(dir),
+            limit_bytes: AtomicU64::new(limit_bytes),
             active: Mutex::new(HashSet::new()),
         })
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
+    /// The effective root: `<chosen>/rclone-atlas-temp`.
+    pub fn dir(&self) -> PathBuf {
+        self.chosen.read().unwrap().join(TEMP_SUBDIR)
     }
 
     pub fn limit_bytes(&self) -> u64 {
-        self.limit_bytes
+        self.limit_bytes.load(Ordering::Relaxed)
+    }
+
+    /// Applies to usage reports from now on.
+    pub fn set_limit_bytes(&self, limit_bytes: u64) {
+        self.limit_bytes.store(limit_bytes, Ordering::Relaxed);
+    }
+
+    /// Run the directory safety checks without changing anything.
+    pub fn check_dir(dir: &Path) -> AppResult<()> {
+        resolve_root(dir, false).map(|_| ())
+    }
+
+    /// Switch the chosen directory. The new directory gets the same safety
+    /// checks as on use; when invalid, the error is returned and nothing
+    /// changes. On a real change the old root's per-open (UUID) directories
+    /// that no running open uses are removed; nothing else there is touched.
+    pub fn set_dir(&self, new: PathBuf) -> AppResult<()> {
+        let old = self.chosen.read().unwrap().clone();
+        if old == new {
+            return Ok(());
+        }
+        let new_root = resolve_root(&new, false)?;
+        let old_root = resolve_root(&old, false).ok().flatten();
+        *self.chosen.write().unwrap() = new;
+        if let Some(old_root) = old_root {
+            if new_root.as_ref() != Some(&old_root) {
+                let protected = self.active.lock().unwrap().clone();
+                clear_dir(&old_root, None, &protected, 0);
+            }
+        }
+        Ok(())
     }
 
     pub fn usage(&self) -> AppResult<TempUsage> {
@@ -58,10 +89,10 @@ impl TempFiles {
             walk_usage(&root, 0, &mut bytes, &mut files);
         }
         Ok(TempUsage {
-            directory: self.dir.to_string_lossy().into_owned(),
+            directory: self.dir().to_string_lossy().into_owned(),
             bytes,
             files,
-            limit_bytes: self.limit_bytes,
+            limit_bytes: self.limit_bytes(),
         })
     }
 
@@ -115,7 +146,14 @@ impl TempFiles {
     /// The canonical temp root after the safety checks. `Ok(None)` when it
     /// does not exist and `create` is false.
     fn root(&self, create: bool) -> AppResult<Option<PathBuf>> {
-        let chosen = &self.chosen;
+        let chosen = self.chosen.read().unwrap().clone();
+        resolve_root(&chosen, create)
+    }
+}
+
+/// Safety checks for a chosen directory; returns `<canonical>/rclone-atlas-temp`.
+fn resolve_root(chosen: &Path, create: bool) -> AppResult<Option<PathBuf>> {
+    {
         if !chosen.is_absolute() || chosen.parent().is_none() {
             return Err(AppError::TempFile(format!(
                 "refusing to use {chosen:?} as the temp directory"

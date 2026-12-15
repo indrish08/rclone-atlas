@@ -281,3 +281,32 @@ async fn supervisor_restart_to_ready_lists_remotes_again() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(wait_for(1).await, 1);
 }
+
+#[tokio::test]
+async fn temp_preferences_apply_live_and_invalid_dir_is_rejected() {
+    let st = state().await;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("atlas-prefs-{}-{nanos}", std::process::id()));
+    let p = Preferences {
+        temp_dir: Some(dir.to_string_lossy().into_owned()),
+        temp_limit_bytes: 200 * 1024 * 1024,
+        ..Preferences::default()
+    };
+    st.apply_preferences(p.clone()).await.unwrap();
+    assert!(st.temp.dir().starts_with(&dir));
+    assert_eq!(st.temp.limit_bytes(), 200 * 1024 * 1024);
+
+    let bad = Preferences {
+        temp_dir: Some("relative/dir".into()),
+        ..p.clone()
+    };
+    assert!(matches!(
+        st.apply_preferences(bad).await,
+        Err(AppError::TempFile(_))
+    ));
+    assert_eq!(st.prefs.get(), p, "preferences unchanged");
+    assert!(st.temp.dir().starts_with(&dir), "temp dir unchanged");
+}

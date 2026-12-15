@@ -56,6 +56,8 @@ pub struct AppState {
     /// Set once the one-time post-setup work has run.
     init_done: AtomicBool,
     sync: Arc<SetupSync>,
+    /// Temp directory used when preferences do not name one.
+    default_temp_dir: PathBuf,
 }
 
 async fn list_remotes(remotes: &RemoteService) {
@@ -85,7 +87,10 @@ impl AppState {
     ) -> Arc<Self> {
         let events: Arc<dyn EventSink> = sync.clone();
         let p = prefs.get();
-        let temp_dir = p.temp_dir.map(PathBuf::from).unwrap_or(default_temp_dir);
+        let temp_dir = p
+            .temp_dir
+            .map(PathBuf::from)
+            .unwrap_or_else(|| default_temp_dir.clone());
         let temp = TempFiles::new(temp_dir, p.temp_limit_bytes);
         let directory =
             DirectoryService::new(pool.clone(), api.clone(), events.clone(), prefs.clone());
@@ -119,6 +124,7 @@ impl AppState {
             shutdown_done: tokio::sync::Mutex::new(false),
             init_done: AtomicBool::new(false),
             sync,
+            default_temp_dir,
         })
     }
 
@@ -191,10 +197,20 @@ impl AppState {
     }
 
     /// Persist new preferences and apply side effects. Rclone path changes
-    /// restart rclone. Temp directory / limit changes apply on the next
-    /// launch because `TempFiles` is shared by the running transfer manager.
+    /// restart rclone. Temp directory / limit changes apply immediately; an
+    /// invalid temp directory is rejected before anything is saved.
     pub async fn apply_preferences(&self, new: Preferences) -> AppResult<Preferences> {
         let old = self.prefs.get();
+        // Reject an unusable temp directory before anything is saved.
+        let new_dir = new
+            .temp_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.default_temp_dir.clone());
+        if new.temp_dir != old.temp_dir {
+            atlas_core::prefs::validate(&new)?;
+            TempFiles::check_dir(&new_dir)?;
+        }
         let saved = self.prefs.set(new).await?;
         if saved.rclone_path != old.rclone_path
             || saved.rclone_config_path != old.rclone_config_path
@@ -202,8 +218,9 @@ impl AppState {
             let status = self.restart_rclone().await;
             tracing::info!(phase = ?status.phase, "rclone restarted after preference change");
         }
-        if saved.temp_dir != old.temp_dir || saved.temp_limit_bytes != old.temp_limit_bytes {
-            tracing::info!("temporary file settings take effect on next launch");
+        self.temp.set_limit_bytes(saved.temp_limit_bytes);
+        if saved.temp_dir != old.temp_dir {
+            self.temp.set_dir(new_dir)?;
         }
         Ok(saved)
     }

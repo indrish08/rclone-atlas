@@ -135,11 +135,11 @@ describe('SettingsView', () => {
     await waitFor(() => expect(m.setPreferences).toHaveBeenCalledWith({ ...prefs, tempDir: '/mnt/scratch' }))
   })
 
-  it('hints that temp folder and limit apply after restart', async () => {
+  it('does not claim temp settings need a restart', async () => {
     useUiStore.setState({ settingsSection: 'transfers' })
     renderWithProviders(<SettingsView />)
     await screen.findByLabelText('Simultaneous transfers')
-    expect(screen.getAllByText(/Applies after restart/)).toHaveLength(2)
+    expect(screen.queryByText(/Applies after restart/)).not.toBeInTheDocument()
   })
 
   it('embeds CacheSettings and shows rclone status', async () => {

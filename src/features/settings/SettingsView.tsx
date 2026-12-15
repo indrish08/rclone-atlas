@@ -206,7 +206,7 @@ function PreferencesForm({ prefs, onClose }: FormProps) {
             </Row>
             <Row
               label="Temporary folder"
-              hint="Where files are downloaded before opening. Files go in an rclone-atlas-temp subfolder. Empty uses the system default. Applies after restart."
+              hint="Where files are downloaded before opening. Files go in an rclone-atlas-temp subfolder. Empty uses the system default."
             >
               <div className="flex min-w-0 max-w-[60%] items-center gap-2">
                 <PathValue value={view.tempDir} empty="System default" />
@@ -230,7 +230,7 @@ function PreferencesForm({ prefs, onClose }: FormProps) {
             <Row
               label="Temporary files limit (GiB)"
               htmlFor="pref-temp-limit"
-              hint="Opening more files than this is refused until space is freed. Applies after restart."
+              hint="Opening more files than this is refused until space is freed."
               error={fieldErrors.tempLimitGiB}
             >
               <Input

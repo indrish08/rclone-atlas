@@ -1770,3 +1770,63 @@ async fn cancelled_job_keeps_last_real_stats() {
     assert_eq!(j.bytes, 400);
     assert_eq!(j.total_bytes, Some(1000));
 }
+
+#[test]
+fn temp_limit_updates_live() {
+    let tmp = tempfile::tempdir().unwrap();
+    let temp = TempFiles::new(tmp.path().join("t"), 1000);
+    assert_eq!(temp.limit_bytes(), 1000);
+    temp.set_limit_bytes(5000);
+    assert_eq!(temp.limit_bytes(), 5000);
+    assert_eq!(temp.usage().unwrap().limit_bytes, 5000);
+}
+
+#[test]
+fn temp_dir_change_uses_new_root_and_sweeps_only_idle_old_uuid_dirs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+    let temp = TempFiles::new(a.clone(), 1000);
+    let (busy, bn) = temp.allocate("busy.bin").unwrap();
+    std::fs::write(busy.join(&bn), "x").unwrap();
+    let (idle, iname) = temp.allocate("idle.bin").unwrap();
+    std::fs::write(idle.join(&iname), "x").unwrap();
+    temp.release(&idle);
+    let stranger = a.join("rclone-atlas-temp").join("not-a-uuid");
+    std::fs::create_dir_all(&stranger).unwrap();
+    let outside = a.join("keep.txt");
+    std::fs::write(&outside, "keep").unwrap();
+
+    temp.set_dir(b.clone()).unwrap();
+
+    assert!(!idle.exists(), "idle old open removed");
+    assert!(busy.join(&bn).exists(), "running open untouched");
+    assert!(
+        stranger.exists() && outside.exists(),
+        "foreign data untouched"
+    );
+    let (new_dir, _) = temp.allocate("n.bin").unwrap();
+    assert!(new_dir.starts_with(std::fs::canonicalize(&b).unwrap()));
+    assert!(temp.dir().starts_with(&b));
+}
+
+#[test]
+fn temp_invalid_dir_change_is_rejected_without_state_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("a");
+    let temp = TempFiles::new(a.clone(), 1000);
+    let (d, n) = temp.allocate("f").unwrap();
+    temp.release(&d);
+    std::fs::write(d.join(&n), "x").unwrap();
+    for bad in [PathBuf::from("/"), PathBuf::from("relative/dir")] {
+        assert!(matches!(
+            temp.set_dir(bad.clone()),
+            Err(AppError::TempFile(_))
+        ));
+        assert!(matches!(
+            TempFiles::check_dir(&bad),
+            Err(AppError::TempFile(_))
+        ));
+    }
+    assert!(temp.dir().starts_with(&a));
+    assert!(d.join(&n).exists(), "nothing swept");
+}
