@@ -624,6 +624,50 @@ async fn cancel_queued_and_running() {
 }
 
 #[tokio::test]
+async fn stale_cancelling_event_never_follows_a_terminal_event() {
+    let h = harness(1).await;
+    h.fake.hold_jobs.store(true, Ordering::SeqCst);
+    h.fake.add_file("r", "a.txt", 1);
+    h.fake.add_dir("r", "d");
+    let jobs = h
+        .mgr
+        .enqueue(copy_req(&["a.txt"], "d", ConflictPolicy::Error))
+        .await
+        .unwrap();
+    wait_for("running", || {
+        h.job(&jobs[0].id).state == TransferState::Running
+    })
+    .await;
+    // The Cancelling snapshot cancel() took before the job settled...
+    let mut stale = h.job(&jobs[0].id);
+    stale.state = TransferState::Cancelling;
+    // ...the job then reaches a terminal state...
+    h.fake.finish_job(h.fake.running_jobs()[0], true, None);
+    h.wait_state(&jobs[0].id, TransferState::Completed).await;
+    // ...and only afterwards is the stale snapshot published.
+    h.mgr.publish(&stale).await;
+
+    let states: Vec<TransferState> = h
+        .events
+        .take()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::TransferJob(j) if j.id == jobs[0].id => Some(j.state),
+            _ => None,
+        })
+        .collect();
+    let terminal = states
+        .iter()
+        .position(|s| s.is_terminal())
+        .expect("terminal event emitted");
+    assert!(
+        states[terminal..].iter().all(|s| s.is_terminal()),
+        "no non-terminal event after the terminal one: {states:?}"
+    );
+    assert!(!states.contains(&TransferState::Cancelling));
+}
+
+#[tokio::test]
 async fn failed_job_error_is_classified_and_redacted() {
     let h = harness(2).await;
     h.fake.hold_jobs.store(true, Ordering::SeqCst);

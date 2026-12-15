@@ -94,6 +94,11 @@ pub struct TransferManager {
     wake: Notify,
     /// Serialises database writes so an older snapshot never lands last.
     persist_lock: tokio::sync::Mutex<()>,
+    /// Job events in state-change order: pushed while the state lock is held,
+    /// so queue order equals state order. See [`TransferManager::flush_events`].
+    outbox: Mutex<VecDeque<AppEvent>>,
+    /// Single-drainer baton for `outbox`; the sink is called holding only this.
+    drain: Mutex<()>,
     /// Held across conflict check, reservation and registration of a job so
     /// concurrent enqueues cannot both claim one destination.
     enqueue_lock: tokio::sync::Mutex<()>,
@@ -112,6 +117,8 @@ impl TransferManager {
             inner: Mutex::new(Inner::default()),
             wake: Notify::new(),
             persist_lock: tokio::sync::Mutex::new(()),
+            outbox: Mutex::new(VecDeque::new()),
+            drain: Mutex::new(()),
             enqueue_lock: tokio::sync::Mutex::new(()),
         })
     }
@@ -736,13 +743,20 @@ impl TransferManager {
         };
         self.insert_row(&job, &stored).await?;
         let queued = job.state == TransferState::Queued;
-        self.inner.lock().unwrap().jobs.push(JobEntry {
-            job: job.clone(),
-            group: format!("atlas-{id}"),
-            handle: None,
-            poll_failures: 0,
-        });
-        self.deps.events.emit(AppEvent::TransferJob(job.clone()));
+        {
+            let mut g = self.inner.lock().unwrap();
+            g.jobs.push(JobEntry {
+                job: job.clone(),
+                group: format!("atlas-{id}"),
+                handle: None,
+                poll_failures: 0,
+            });
+            self.outbox
+                .lock()
+                .unwrap()
+                .push_back(AppEvent::TransferJob(job.clone()));
+        }
+        self.flush_events();
         if queued {
             self.kick();
         } else {
@@ -781,9 +795,47 @@ impl TransferManager {
     }
 
     /// Emit the event and write the job's *current* state to the database.
-    async fn publish(&self, job: &TransferJob) {
-        self.deps.events.emit(AppEvent::TransferJob(job.clone()));
+    pub(super) async fn publish(&self, job: &TransferJob) {
+        {
+            let g = self.inner.lock().unwrap();
+            // A snapshot whose state has since moved on is superseded: the
+            // transition that moved it publishes its own (newer) event, so a
+            // stale one (e.g. Cancelling after a terminal state) is dropped.
+            let superseded = g
+                .jobs
+                .iter()
+                .find(|e| e.job.id == job.id)
+                .is_some_and(|e| e.job.state != job.state);
+            if !superseded {
+                self.outbox
+                    .lock()
+                    .unwrap()
+                    .push_back(AppEvent::TransferJob(job.clone()));
+            }
+        }
+        self.flush_events();
         self.persist(&job.id).await;
+    }
+
+    /// Deliver queued job events to the sink in order. Callers queue events
+    /// while holding the state lock; the sink itself is never called under it.
+    /// One drainer at a time keeps queue order == delivery order.
+    fn flush_events(&self) {
+        loop {
+            let Ok(_baton) = self.drain.try_lock() else {
+                return; // the active drainer re-checks the queue before leaving
+            };
+            while let Some(ev) = {
+                let next = self.outbox.lock().unwrap().pop_front();
+                next
+            } {
+                self.deps.events.emit(ev);
+            }
+            drop(_baton);
+            if self.outbox.lock().unwrap().is_empty() {
+                return;
+            }
+        }
     }
 
     async fn persist(&self, id: &str) {
@@ -1048,11 +1100,19 @@ impl TransferManager {
             }
             let before = e.job.clone();
             apply_stats(&mut e.job, stats, true);
-            (e.job != before).then(|| e.job.clone())
+            let changed = (e.job != before).then(|| e.job.clone());
+            if let Some(job) = &changed {
+                // Queued under the state lock so it cannot overtake a newer
+                // state change. Progress is not persisted per tick.
+                self.outbox
+                    .lock()
+                    .unwrap()
+                    .push_back(AppEvent::TransferJob(job.clone()));
+            }
+            changed
         };
-        if let Some(job) = changed {
-            // Progress is not persisted per tick; state changes are.
-            self.deps.events.emit(AppEvent::TransferJob(job));
+        if changed.is_some() {
+            self.flush_events();
         }
     }
 
