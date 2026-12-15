@@ -334,6 +334,8 @@ pub enum SetupPhase {
     Starting,
     Ready,
     Failed,
+    /// The daemon was stopped cleanly (shutdown); nothing is running.
+    Stopped,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

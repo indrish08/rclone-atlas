@@ -16,7 +16,7 @@ import { useSetupStatus } from '@/hooks/useSetupStatus'
 import { toErrorDto } from '@/lib/ipc'
 import { cn } from '@/lib/utils'
 import { type SettingsSection, useUiStore } from '@/stores/ui'
-import type { ErrorDto, Preferences, ThemePreference } from '@/types/ipc'
+import type { ErrorDto, Preferences, SetupPhase, ThemePreference } from '@/types/ipc'
 
 import {
   fieldsFromPreferences,
@@ -285,6 +285,26 @@ function PreferencesForm({ prefs, onClose }: FormProps) {
   )
 }
 
+// Exhaustive over SetupPhase: adding a phase fails to compile until handled.
+const PHASE_LABEL: Record<SetupPhase, string> = {
+  detecting: 'detecting',
+  rcloneMissing: 'rcloneMissing',
+  needsConfigPassword: 'needsConfigPassword',
+  starting: 'starting',
+  ready: 'Running',
+  failed: 'Failed',
+  stopped: 'Stopped',
+}
+const PHASE_TONE: Record<SetupPhase, 'success' | 'danger' | 'warning' | 'neutral'> = {
+  detecting: 'warning',
+  rcloneMissing: 'warning',
+  needsConfigPassword: 'warning',
+  starting: 'warning',
+  ready: 'success',
+  failed: 'danger',
+  stopped: 'neutral',
+}
+
 function RcloneSection() {
   const qc = useQueryClient()
   const setup = useSetupStatus()
@@ -312,15 +332,14 @@ function RcloneSection() {
     })
 
   if (!status) return <Spinner />
-  const ok = status.phase === 'ready'
-  const stateLabel = ok ? 'Running' : status.phase === 'failed' ? 'Failed' : status.phase
+  const stateLabel = PHASE_LABEL[status.phase]
   const problem = error ?? (status.phase === 'failed' ? status.error : null)
 
   return (
     <div className="divide-y">
       <Row label="Status">
         <span className="flex items-center gap-2 text-[13px]">
-          <StatusDot tone={ok ? 'success' : status.phase === 'failed' ? 'danger' : 'warning'} />
+          <StatusDot tone={PHASE_TONE[status.phase]} />
           {stateLabel}
         </span>
       </Row>

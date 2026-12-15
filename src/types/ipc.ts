@@ -101,7 +101,7 @@ export interface RcloneInfo {
 }
 
 export type SetupPhase =
-  'detecting' | 'rcloneMissing' | 'needsConfigPassword' | 'starting' | 'ready' | 'failed'
+  'detecting' | 'rcloneMissing' | 'needsConfigPassword' | 'starting' | 'ready' | 'failed' | 'stopped'
 
 export interface SetupStatus {
   phase: SetupPhase

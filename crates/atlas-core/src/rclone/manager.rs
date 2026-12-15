@@ -210,6 +210,10 @@ impl RcloneManager {
     pub async fn shutdown(&self) {
         let _guard = self.lifecycle.lock().await;
         self.stop_supervisor().await;
+        self.shared.update_status(|s| {
+            s.phase = SetupPhase::Stopped;
+            s.error = None;
+        });
     }
 
     async fn stop_supervisor(&self) {

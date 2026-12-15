@@ -56,11 +56,14 @@ Legend: **contract** = signatures only (stubs return not-implemented);
 
 ## Open items
 
-* `SetupPhase` has no `Stopped` variant (contract); shutdown leaves the last phase.
-* Narrow window for a stale `Cancelling` event after a terminal state (avoiding emit-under-lock).
-* Temp dir / temp limit preference changes apply on next launch.
-* Supervisor auto-restart of rcd does not re-list remotes (manager-driven restarts do).
+* Temp dir change: an old-root open still running when the dir changes is not swept later
+  (its uuid dir stays until removed by hand); idle old uuid dirs are removed at the change.
 * Exists-check then copy is not atomic against a concurrent remote writer.
 * Config password kept as plain `String` in memory for the app lifetime (not zeroed).
 * macOS: no stale-daemon reaper; Windows: Job Object path, installer, paths — all **unverified**.
 * CI workflow never run; real cloud providers never exercised.
+* 2026-12-15, Linux, after the four open-item fixes (supervisor re-list, live temp prefs, ordered
+  transfer job events, `SetupPhase::Stopped`): `cargo fmt --check`, workspace clippy `-D warnings`,
+  `cargo test --workspace --features atlas-core/testing` (atlas-core 164 unit + integration suites; every
+  result line ok), eslint, `tsc -b`, vitest 166/166, `prettier --check .`, `vite build` — all pass.
+  Fixtures regenerated with `UPDATE_FIXTURES=1` (no diff: samples use `failed`). Windows/macOS unverified.

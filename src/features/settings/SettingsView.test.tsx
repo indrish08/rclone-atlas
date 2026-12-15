@@ -155,6 +155,22 @@ describe('SettingsView', () => {
     expect(m.retrySetup).toHaveBeenCalled()
   })
 
+  it('labels a stopped rclone as Stopped', async () => {
+    const user = userEvent.setup()
+    m.getSetupStatus.mockResolvedValue({
+      phase: 'stopped',
+      rclone: null,
+      configPath: null,
+      customExecutable: null,
+      customConfigPath: null,
+      error: null,
+    })
+    useUiStore.setState({ settingsSection: 'cache' })
+    renderWithProviders(<SettingsView />)
+    await user.click(await screen.findByRole('button', { name: 'rclone' }))
+    expect(await screen.findByText('Stopped')).toBeInTheDocument()
+  })
+
   it('stores reduce transparency locally (not in backend preferences)', async () => {
     const user = userEvent.setup()
     localStorage.clear()

@@ -92,7 +92,15 @@ const remote = z.strictObject({
   capabilities: remoteCapabilities.nullable(),
 }) satisfies z.ZodType<T.Remote>
 const setupStatus = z.strictObject({
-  phase: z.enum(['detecting', 'rcloneMissing', 'needsConfigPassword', 'starting', 'ready', 'failed']),
+  phase: z.enum([
+    'detecting',
+    'rcloneMissing',
+    'needsConfigPassword',
+    'starting',
+    'ready',
+    'failed',
+    'stopped',
+  ]),
   rclone: z.strictObject({ executable: z.string(), version: z.string(), supported: z.boolean() }).nullable(),
   configPath: z.string().nullable(),
   customExecutable: z.string().nullable(),

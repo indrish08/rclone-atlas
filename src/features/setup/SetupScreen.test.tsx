@@ -42,6 +42,15 @@ describe('SetupScreen', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('stopped: offers to start rclone again', async () => {
+    const user = userEvent.setup()
+    m.retrySetup.mockResolvedValue(ready)
+    renderWithProviders(<SetupScreen status={{ ...base, phase: 'stopped' }} />)
+    expect(screen.getByText('rclone is stopped')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start rclone' }))
+    expect(m.retrySetup).toHaveBeenCalled()
+  })
+
   it('rcloneMissing: shows copyable install URL, retry and choose executable', async () => {
     const user = userEvent.setup()
     m.retrySetup.mockResolvedValue(ready)

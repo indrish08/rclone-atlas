@@ -302,6 +302,31 @@ async fn crashed_daemon_is_restarted_and_old_jobs_go_stale() {
 }
 
 #[tokio::test]
+async fn shutdown_sets_stopped_phase_and_emits_it() {
+    let events = Arc::new(RecordingEventSink::default());
+    let mgr = RcloneManager::new(
+        RcloneSettings {
+            executable: Some("/definitely/not/rclone".into()),
+            ..Default::default()
+        },
+        events.clone(),
+    );
+    mgr.start().await;
+    events.take();
+    mgr.shutdown().await;
+    assert_eq!(mgr.status().phase, SetupPhase::Stopped);
+    let emitted: Vec<SetupPhase> = events
+        .take()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::SetupStatus(s) => Some(s.phase),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(emitted, vec![SetupPhase::Stopped]);
+}
+
+#[tokio::test]
 async fn missing_executable_reports_rclone_missing() {
     let events = Arc::new(RecordingEventSink::default());
     let mgr = RcloneManager::new(

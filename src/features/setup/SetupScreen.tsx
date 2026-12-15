@@ -30,6 +30,21 @@ function Frame({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
+function Checking({ text }: { text: string }) {
+  return (
+    <Frame title="Rclone Atlas">
+      <div className="flex flex-col gap-2" role="status" aria-live="polite">
+        <p className="text-xs text-muted-foreground">{text}</p>
+        <Progress value={null} aria-label={text} />
+      </div>
+    </Frame>
+  )
+}
+
+function assertNever(value: never): never {
+  throw new Error(`unhandled setup phase: ${String(value)}`)
+}
+
 function Problem({ error }: { error: ErrorDto }) {
   return (
     <p
@@ -153,22 +168,20 @@ export function SetupScreen({ status, loading, queryError }: SetupScreenProps) {
     )
   }
 
-  if (
-    loading ||
-    !status ||
-    status.phase === 'detecting' ||
-    status.phase === 'starting' ||
-    status.phase === 'ready'
-  ) {
-    const text = status?.phase === 'starting' ? 'Starting rclone…' : 'Looking for rclone…'
-    return (
-      <Frame title="Rclone Atlas">
-        <div className="flex flex-col gap-2" role="status" aria-live="polite">
-          <p className="text-xs text-muted-foreground">{text}</p>
-          <Progress value={null} aria-label={text} />
-        </div>
-      </Frame>
-    )
+  if (loading || !status) return <Checking text="Looking for rclone…" />
+  switch (status.phase) {
+    case 'detecting':
+    case 'ready':
+      return <Checking text="Looking for rclone…" />
+    case 'starting':
+      return <Checking text="Starting rclone…" />
+    case 'rcloneMissing':
+    case 'needsConfigPassword':
+    case 'failed':
+    case 'stopped':
+      break
+    default:
+      return assertNever(status.phase)
   }
 
   const error = actionError ?? (status.phase === 'failed' ? status.error : null)
@@ -215,6 +228,19 @@ export function SetupScreen({ status, loading, queryError }: SetupScreenProps) {
             }
           }}
         />
+      </Frame>
+    )
+  }
+
+  if (status.phase === 'stopped') {
+    return (
+      <Frame title="rclone is stopped">
+        <p className="text-xs text-muted-foreground">rclone was shut down. Start it again to continue.</p>
+        <div className="flex justify-end gap-2">
+          <Button disabled={busy} onClick={retry}>
+            Start rclone
+          </Button>
+        </div>
       </Frame>
     )
   }
